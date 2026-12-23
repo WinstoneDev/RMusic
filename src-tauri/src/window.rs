@@ -11,9 +11,42 @@ use std::{
 };
 use tauri::{
     webview::{NewWindowResponse, PermissionKind, PermissionResponse},
-    AppHandle, WebviewUrl, WebviewWindow, WebviewWindowBuilder,
+    AppHandle, Manager, WebviewUrl, WebviewWindow, WebviewWindowBuilder,
 };
 use url::Url;
+
+/// Exact local URLs allowed inside the privileged `studio` window.
+pub fn is_allowed_studio_url(url: &Url) -> bool {
+    matches!(
+        url.as_str(),
+        "http://tauri.localhost/"
+            | "http://tauri.localhost/studio.html"
+            | "tauri://localhost/"
+            | "tauri://localhost/studio.html"
+    )
+}
+
+pub fn open_studio(app: &AppHandle) -> tauri::Result<WebviewWindow> {
+    let profile = app.path().app_local_data_dir()?.join("studio-webview");
+    WebviewWindowBuilder::new(
+        app,
+        crate::commands::STUDIO_WINDOW_LABEL,
+        WebviewUrl::App("studio.html".into()),
+    )
+    .title("RMusic — Studio")
+    .inner_size(1280.0, 800.0)
+    .min_inner_size(800.0, 600.0)
+    .fullscreen(false)
+    .disable_drag_drop_handler()
+    .devtools(false)
+    .incognito(true)
+    .data_directory(profile)
+    .on_navigation(is_allowed_studio_url)
+    .on_new_window(|_, _| NewWindowResponse::Deny)
+    .on_download(|_, _| false)
+    .on_permission_request(|_, _| PermissionResponse::Deny)
+    .build()
+}
 
 /// Counts requests made by the isolated fixture, without inspecting their URLs.
 pub struct TestRequests {
@@ -83,4 +116,31 @@ pub fn open(
     let window = builder.build()?;
     platform::install(&window, policy, ready, destination)?;
     Ok(window)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn studio_url_allowlist_is_exact() {
+        for allowed in [
+            "http://tauri.localhost/",
+            "http://tauri.localhost/studio.html",
+            "tauri://localhost/",
+            "tauri://localhost/studio.html",
+        ] {
+            assert!(is_allowed_studio_url(&Url::parse(allowed).unwrap()));
+        }
+        for rejected in [
+            "http://tauri.localhost/index.html",
+            "http://tauri.localhost/studio.html?x=1",
+            "http://tauri.localhost/studio.html#hash",
+            "http://tauri.localhost:8080/studio.html",
+            "https://music.youtube.com/",
+            "about:blank",
+        ] {
+            assert!(!is_allowed_studio_url(&Url::parse(rejected).unwrap()));
+        }
+    }
 }

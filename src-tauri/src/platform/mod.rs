@@ -1,6 +1,9 @@
 #[cfg(target_os = "windows")]
 mod windows;
 
+#[cfg(windows)]
+pub(crate) use windows::player::install_player_for_host;
+
 #[cfg(all(windows, feature = "player-bench"))]
 pub(crate) use windows::player::install_player;
 
@@ -8,7 +11,12 @@ pub(crate) use windows::player::install_player;
 pub use windows::{install, ACCOUNT_SUPPORTED};
 
 #[cfg(target_os = "windows")]
-pub(crate) use windows::current_package_matches;
+pub(crate) use windows::{current_package_matches, current_package_name};
+
+#[cfg(not(target_os = "windows"))]
+pub(crate) fn current_package_name() -> Option<String> {
+    None
+}
 
 #[cfg(target_os = "windows")]
 pub(crate) use windows::open_system_browser;

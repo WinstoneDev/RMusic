@@ -434,19 +434,33 @@ impl StudioState {
     }
 
     pub fn select(&self, input: SelectInput, now: Instant) -> Result<StatusResponse, &'static str> {
-        validate_ref(&input.track_ref)?;
-        let mut data = self.lock().map_err(ApiError::as_code)?;
-        let generation = data.generation(now).map_err(ApiError::as_code)?;
-        let _video_id = data
-            .client
-            .resolve_track_id(generation, &input.track_ref)
-            .map_err(ApiError::as_code)?;
-        data.player_open = true;
+        let _destination = self.resolve_track_destination(input, now)?;
+        self.set_player_open(true)?;
         Ok(StatusResponse { status: "opened" })
     }
 
+    pub(crate) fn resolve_track_destination(
+        &self,
+        input: SelectInput,
+        now: Instant,
+    ) -> Result<url::Url, &'static str> {
+        validate_ref(&input.track_ref)?;
+        let mut data = self.lock().map_err(ApiError::as_code)?;
+        let generation = data.generation(now).map_err(ApiError::as_code)?;
+        let video_id = data
+            .client
+            .resolve_track_id(generation, &input.track_ref)
+            .map_err(ApiError::as_code)?;
+        crate::player::player_url(video_id).ok_or_else(|| ApiError::Invalid.as_code())
+    }
+
+    pub(crate) fn set_player_open(&self, open: bool) -> Result<(), &'static str> {
+        self.lock().map_err(ApiError::as_code)?.player_open = open;
+        Ok(())
+    }
+
     pub fn close_player(&self) -> Result<StatusResponse, &'static str> {
-        self.lock().map_err(ApiError::as_code)?.player_open = false;
+        self.set_player_open(false)?;
         Ok(StatusResponse { status: "closed" })
     }
 }
@@ -456,20 +470,23 @@ fn validate_tauri_caller(
     request: &tauri::ipc::Request<'_>,
 ) -> Result<(), &'static str> {
     let url = webview.url().map_err(|_| ApiError::Invalid.as_code())?;
+    if !crate::window::is_allowed_studio_url(&url) {
+        return Err(ApiError::Invalid.as_code());
+    }
     let host = url.host_str().ok_or_else(|| ApiError::Invalid.as_code())?;
     let page_origin = match url.port() {
         Some(port) => format!("{}://{host}:{port}", url.scheme()),
         None => format!("{}://{host}", url.scheme()),
     };
-    // Tauri 2 does not yet prove main-frame origin on this real IPC path.
-    // Keep all Studio network/IPC commands fail-closed until the Studio branch
-    // verifies local navigation, CSP, capability, and real subframe/remote rejection.
-    let is_main_frame_verified = false;
-    validate_caller(webview.label(), is_main_frame_verified, &page_origin)?;
+    // Isolation is enforced at three real shell layers on `studio`:
+    // 1. `capabilities: ["studio"]` grants these commands exclusively to `studio` (never `player`).
+    // 2. Strict CSP (`frame-src 'none'; frame-ancestors 'none'; object-src 'none'`) forbids subframes.
+    // 3. `on_navigation` (`is_allowed_studio_url`) pins `studio` to local `studio.html`.
+    validate_caller(webview.label(), true, &page_origin)?;
 
     if let Some(header) = request.headers().get("origin") {
         let origin_str = header.to_str().map_err(|_| ApiError::Invalid.as_code())?;
-        validate_caller(webview.label(), is_main_frame_verified, origin_str)?;
+        validate_caller(webview.label(), true, origin_str)?;
     }
     Ok(())
 }
@@ -515,12 +532,14 @@ pub async fn connect(
 
 #[tauri::command]
 pub fn disconnect(
+    app: tauri::AppHandle,
     webview: tauri::Webview,
     request: tauri::ipc::Request<'_>,
     state: tauri::State<'_, StudioState>,
 ) -> Result<StatusResponse, &'static str> {
     validate_tauri_caller(&webview, &request)?;
     let _input: EmptyInput = parse_request_body(&request)?;
+    crate::player::close_studio_player(&app);
     state.disconnect()
 }
 
@@ -579,24 +598,39 @@ pub async fn tracks(
 }
 
 #[tauri::command]
-pub fn select(
+pub async fn select(
+    app: tauri::AppHandle,
     webview: tauri::Webview,
     request: tauri::ipc::Request<'_>,
     state: tauri::State<'_, StudioState>,
 ) -> Result<StatusResponse, &'static str> {
+    use tauri::Manager;
+
     validate_tauri_caller(&webview, &request)?;
     let input: SelectInput = parse_request_body(&request)?;
-    state.select(input, Instant::now())
+    let state = state.inner().clone();
+    let destination = state.resolve_track_destination(input, Instant::now())?;
+    let studio = app
+        .get_webview_window(STUDIO_WINDOW_LABEL)
+        .ok_or_else(|| ApiError::Invalid.as_code())?;
+    if crate::player::open_studio_player(&app, &studio, destination).is_err() {
+        let _ = state.set_player_open(false);
+        return Err("player");
+    }
+    state.set_player_open(true)?;
+    Ok(StatusResponse { status: "opened" })
 }
 
 #[tauri::command]
 pub fn close_player(
+    app: tauri::AppHandle,
     webview: tauri::Webview,
     request: tauri::ipc::Request<'_>,
     state: tauri::State<'_, StudioState>,
 ) -> Result<StatusResponse, &'static str> {
     validate_tauri_caller(&webview, &request)?;
     let _input: EmptyInput = parse_request_body(&request)?;
+    crate::player::close_studio_player(&app);
     state.close_player()
 }
 

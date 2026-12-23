@@ -5,7 +5,6 @@ pub mod https;
 pub mod navigation;
 mod oauth;
 mod platform;
-#[cfg(feature = "player-bench")]
 pub mod player;
 pub mod window;
 
@@ -32,20 +31,39 @@ pub fn run() {
             commands::close_player,
         ])
         .setup(|app| {
-            window::open(app.handle(), None, None)?;
+            window::open_studio(app.handle())?;
             Ok(())
         })
         .on_window_event(|window, event| {
-            if window.label() == commands::STUDIO_WINDOW_LABEL
-                && matches!(event, tauri::WindowEvent::Destroyed)
+            if window.label() == commands::STUDIO_WINDOW_LABEL {
+                match event {
+                    tauri::WindowEvent::CloseRequested { .. } => {
+                        player::close_studio_player(window.app_handle());
+                    }
+                    tauri::WindowEvent::Destroyed => {
+                        player::close_studio_player(window.app_handle());
+                        let _ = window.state::<commands::StudioState>().shutdown();
+                    }
+                    tauri::WindowEvent::Resized(_) if window.is_minimized().unwrap_or(false) => {
+                        player::close_studio_player(window.app_handle());
+                        let _ = window.state::<commands::StudioState>().close_player();
+                    }
+                    _ => {}
+                }
+            } else if window.label() == player::STUDIO_PLAYER_LABEL
+                && matches!(
+                    event,
+                    tauri::WindowEvent::CloseRequested { .. } | tauri::WindowEvent::Destroyed
+                )
             {
-                let _ = window.state::<commands::StudioState>().shutdown();
+                let _ = window.state::<commands::StudioState>().close_player();
             }
         })
         .build(tauri::generate_context!());
     match result {
         Ok(app) => app.run(|handle, event| {
             if matches!(event, tauri::RunEvent::Exit) {
+                player::close_studio_player(handle);
                 let _ = handle.state::<commands::StudioState>().shutdown();
             }
         }),

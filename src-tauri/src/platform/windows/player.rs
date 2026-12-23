@@ -45,12 +45,22 @@ const REFUSED: &str = "RMusic T04 — Identification du lecteur non vérifiée";
 #[cfg(test)]
 mod tests;
 
+#[cfg(feature = "player-bench")]
 pub(crate) fn install_player(
     player: &WebviewWindow,
     form: &WebviewWindow,
     destination: Url,
 ) -> tauri::Result<()> {
-    let referrer = format!("https://{}/", crate::IDENTITY_BENCH_NAME);
+    install_player_for_host(player, form, destination, crate::IDENTITY_BENCH_NAME)
+}
+
+pub(crate) fn install_player_for_host(
+    player: &WebviewWindow,
+    form: &WebviewWindow,
+    destination: Url,
+    package_name: &str,
+) -> tauri::Result<()> {
+    let referrer = format!("https://{package_name}/");
     let active = Arc::new(AtomicBool::new(true));
     let timeout = active.clone();
     let player_window = player.clone();

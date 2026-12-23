@@ -48,7 +48,7 @@ pub(crate) fn defer(app: &tauri::AppHandle, task: impl FnOnce() + Send + 'static
     });
 }
 
-#[cfg(windows)]
+#[cfg(all(windows, feature = "player-bench"))]
 fn selection(url: &Url) -> Option<Url> {
     if url.origin().ascii_serialization() != "http://tauri.localhost" || url.path() != "/selection"
     {
@@ -60,14 +60,79 @@ fn selection(url: &Url) -> Option<Url> {
     player_url(&id)
 }
 
-#[cfg(windows)]
+pub const STUDIO_PLAYER_LABEL: &str = "player";
+
+#[cfg(all(windows, feature = "player-bench"))]
 const PLAYER: &str = "reading-bench-player";
-#[cfg(windows)]
+#[cfg(all(windows, feature = "player-bench"))]
 const FORM: &str = "reading-bench-form";
-#[cfg(windows)]
+#[cfg(all(windows, feature = "player-bench"))]
 const READY: &str = "RMusic T04 — Identité conforme";
 
 #[cfg(windows)]
+pub fn close_studio_player(app: &tauri::AppHandle) {
+    use tauri::Manager;
+    if let Some(player) = app.get_webview_window(STUDIO_PLAYER_LABEL) {
+        let _ = player.destroy();
+    }
+}
+
+#[cfg(not(windows))]
+pub fn close_studio_player(_app: &tauri::AppHandle) {}
+
+#[cfg(windows)]
+pub fn open_studio_player(
+    app: &tauri::AppHandle,
+    owner: &tauri::WebviewWindow,
+    destination: Url,
+) -> tauri::Result<()> {
+    use tauri::webview::{PermissionKind, PermissionResponse};
+    use tauri::{Manager, WebviewUrl, WebviewWindowBuilder};
+
+    let package_name = crate::platform::current_package_name()
+        .ok_or_else(|| tauri::Error::Io(std::io::Error::other("missing package identity")))?;
+    // Destroy any existing player before creating a new one (no double sound).
+    close_studio_player(app);
+    let profile = app
+        .path()
+        .app_local_data_dir()?
+        .join("studio-player-webview");
+    let player = WebviewWindowBuilder::new(
+        app,
+        STUDIO_PLAYER_LABEL,
+        WebviewUrl::External("about:blank".parse().expect("fixed URL")),
+    )
+    .title("RMusic — Lecteur officiel")
+    .inner_size(640.0, 360.0)
+    .min_inner_size(480.0, 270.0)
+    .visible(false)
+    .data_directory(profile)
+    .incognito(true)
+    .disable_drag_drop_handler()
+    .devtools(false)
+    .zoom_hotkeys_enabled(false)
+    .on_new_window(|_, _| tauri::webview::NewWindowResponse::Deny)
+    .on_download(|_, _| false)
+    .on_permission_request(|_, kind| match kind {
+        PermissionKind::MediaKeySystemAccess => PermissionResponse::Default,
+        _ => PermissionResponse::Deny,
+    })
+    .build()?;
+    crate::platform::install_player_for_host(&player, owner, destination, &package_name)
+}
+
+#[cfg(not(windows))]
+pub fn open_studio_player(
+    _app: &tauri::AppHandle,
+    _owner: &tauri::WebviewWindow,
+    _destination: Url,
+) -> tauri::Result<()> {
+    Err(tauri::Error::Io(std::io::Error::other(
+        "player identity not yet qualified on this OS",
+    )))
+}
+
+#[cfg(all(windows, feature = "player-bench"))]
 pub fn open_bench(app: &tauri::AppHandle) -> tauri::Result<()> {
     use tauri::webview::NewWindowResponse;
     use tauri::{Manager, WebviewUrl, WebviewWindowBuilder, WindowEvent};
@@ -143,7 +208,7 @@ pub fn open_bench(app: &tauri::AppHandle) -> tauri::Result<()> {
     Ok(())
 }
 
-#[cfg(windows)]
+#[cfg(all(windows, feature = "player-bench"))]
 fn open_player(form: &tauri::WebviewWindow, destination: Url) -> tauri::Result<()> {
     use tauri::webview::{PermissionKind, PermissionResponse};
     use tauri::{Manager, WebviewUrl, WebviewWindowBuilder};
@@ -166,6 +231,7 @@ fn open_player(form: &tauri::WebviewWindow, destination: Url) -> tauri::Result<(
     .disable_drag_drop_handler()
     .devtools(false)
     .zoom_hotkeys_enabled(false)
+    .on_new_window(|_, _| tauri::webview::NewWindowResponse::Deny)
     .on_download(|_, _| false)
     .on_permission_request(|_, kind| match kind {
         PermissionKind::MediaKeySystemAccess => PermissionResponse::Default,

@@ -280,7 +280,7 @@ Préparation Windows après intégration du Studio et du lecteur
 2. Créer le dossier `%LOCALAPPDATA%\RMusic` si nécessaire et placer le JSON téléchargé à l’emplacement `%LOCALAPPDATA%\RMusic\oauth-desktop.json`. Garder ce fichier hors du dépôt. Le client Desktop est lu localement au moment de la connexion.
 3. Ouvrir le Studio puis cliquer sur **Se connecter**. Dans le navigateur système, vérifier le domaine Google et le consentement en lecture seule. Revenir au Studio et lancer une recherche, puis ouvrir les playlists. Refaire une connexion en cliquant cette fois sur **Annuler la connexion** dans le Studio. Fermer puis relancer le Studio pour contrôler que la session est déconnectée.
 
-Connecteur OAuth et transport branchés, essais hors ligne réalisés avec des données fictives. Consentement Google, démarrage du Studio dans le produit et lecture restent à valider sous Windows.
+Connecteur OAuth, transport HTTPS et coque locale Studio (`studio.html`, capacité `studio` fermée, CSP stricte, vue `player` isolée sans capability avec confinement `Fetch` `Referer`) branchés sur la branche `windows-studio-shell`. L’ouverture du lecteur officiel exige une identité de paquet Windows effective (`GetCurrentPackageId`) ; un lancement hors paquet (`cargo run`) refuse proprement l’ouverture (`player`). Le consentement Google, la signature/installation MSIX du Studio et la lecture réelle restent à valider sous Windows.
 
 | Vérification | Attendu | Résultat |
 | --- | --- | --- |

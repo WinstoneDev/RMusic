@@ -29,7 +29,7 @@ use windows::{
     },
 };
 
-#[cfg(feature = "player-bench")]
+#[cfg(target_os = "windows")]
 pub(crate) mod player;
 
 pub const ACCOUNT_SUPPORTED: bool = true;
@@ -57,6 +57,51 @@ pub(crate) fn open_system_browser(url: &Url) -> Result<(), crate::auth::AuthErro
             Err(crate::auth::AuthError::Io)
         }
     }
+}
+
+pub(crate) fn current_package_name() -> Option<String> {
+    let mut bytes = 0;
+    // SAFETY: this call only asks Windows for the required size.
+    if unsafe { GetCurrentPackageId(&mut bytes, None) } != ERROR_INSUFFICIENT_BUFFER
+        || (bytes as usize) < std::mem::size_of::<PACKAGE_ID>()
+    {
+        return None;
+    }
+
+    let mut buffer =
+        vec![PACKAGE_ID::default(); (bytes as usize).div_ceil(std::mem::size_of::<PACKAGE_ID>())];
+    // SAFETY: the aligned buffer holds at least bytes bytes. A successful call
+    // returns a header whose strings remain valid while the buffer is alive.
+    unsafe {
+        if GetCurrentPackageId(&mut bytes, Some(buffer.as_mut_ptr().cast())) != ERROR_SUCCESS {
+            return None;
+        }
+        let name = buffer[0].name;
+        if name.is_null() {
+            return None;
+        }
+        let name = name.to_string().ok()?;
+        valid_package_host(&name).then_some(name)
+    }
+}
+
+fn valid_package_host(name: &str) -> bool {
+    !name.is_empty()
+        && name.len() <= 253
+        && name
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'.'))
+}
+
+#[cfg(test)]
+#[test]
+fn package_host_validation() {
+    assert!(valid_package_host("org.rmusic.studio"));
+    assert!(valid_package_host("RMusic-Test.1"));
+    assert!(!valid_package_host(""));
+    assert!(!valid_package_host("org/rmusic"));
+    assert!(!valid_package_host("org rmusic"));
+    assert!(!valid_package_host(&"a".repeat(254)));
 }
 
 pub(crate) fn current_package_matches(expected_name: &str, expected_publisher: &str) -> bool {
