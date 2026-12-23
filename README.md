@@ -2,7 +2,7 @@
 
 Projet de lecteur de bureau **non officiel** pour YouTube Music, conçu en Rust avec Tauri 2. RMusic est un nom de travail. Le projet est indépendant de Google et de YouTube.
 
-**Prototype Windows.** La lecture invitée fonctionne sur le poste testé. Après deux blocages pendant la connexion, la session était disponible à la relance. Le retour automatique reste non validé. Voir la [fiche d’essai](docs/ESSAI.md).
+**État du projet.** Les jalons **J0** (prototype Windows), **J1** (validation de faisabilité T03–T05, décision D18), **J2** (OAuth en mémoire, API, file de séance et isolation IPC) et **J3** (interface studio recherche/playlists, recette hors ligne et préparation diffusion) sont implémentés localement hors service réel. **Aucune version publique n’est publiée** : la diffusion reste suspendue tant que le transport HTTPS Rust, le projet OAuth Google Cloud vérifié, la recette humaine finale et les revues de conformité ne sont pas clôturés. Voir la [fiche d’essai](docs/ESSAI.md) et la [politique de confidentialité](docs/confidentialite.md).
 
 ## Objectif du lecteur
 

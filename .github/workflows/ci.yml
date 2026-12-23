@@ -29,7 +29,8 @@ jobs:
       - name: Vérifier les documents et les modèles GitHub
         run: |
           for file in AGENTS.md README.md CONTRIBUTING.md SECURITY.md LICENSE CHANGELOG.md \
-            docs/PLAN.md docs/DECISIONS.md docs/ESSAI.md .github/pull_request_template.md \
+            docs/PLAN.md docs/DECISIONS.md docs/ESSAI.md docs/confidentialite.md \
+            .github/pull_request_template.md \
             .github/ISSUE_TEMPLATE/{config,bug,feature}.yml; do
             test -s "$file" || { echo "Fichier absent ou vide -- $file"; exit 1; }
           done
@@ -74,3 +75,7 @@ jobs:
           cargo clippy --locked --all-targets --all-features -- -D warnings
           cargo test --locked --all-features
           cargo build --locked
+
+      - name: Vérifier les tests UI hors ligne
+        run: |
+          node --input-type=module -e "import { runSearchTests } from './ui/tests/search.test.js'; import { runPlaylistsTests } from './ui/tests/playlists.test.js'; await runSearchTests(); await runPlaylistsTests(); console.log('UI_TESTS_OK');"
