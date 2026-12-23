@@ -2,6 +2,11 @@
 
 ## Non publié
 
+### 0.2.1.0 — Jalon 3 · Connexion & bibliothèque automatique
+- Chargement automatique unique des playlists dès que l’autorisation catalogue est active (`playlistsAutoLoadedForSession` dans `ui/app.js`, réinitialisé à la déconnexion).
+- Libellé de compte honnête et distinct de la session du site (`Bibliothèque disponible` / `Connexion en cours…` / `Non connecté`).
+- Remplacement du bouton manuel initial `Charger les playlists` par `Actualiser` (affiché uniquement après chargement si la bibliothèque est réellement vide).
+
 ### 0.2.0.0 — Jalon 2 · Recentrage produit
 - Démarrage direct sur `Accueil` au lieu de `Musique locale` (`ui/app.js`, `ui/studio.html`).
 - Navigation latérale simplifiée (`Accueil`, `Explorer`, `Historique`, `Paramètres`) : retrait de `Musique locale` et des boutons d’import fichiers/dossiers de l’interface principale (moteur local gelé dans Git, `D20`/`2A`).

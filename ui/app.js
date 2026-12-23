@@ -312,6 +312,7 @@ function mountStudioUi() {
     userToggledQueue: false,
     pendingFocusKey: null,
     playlistNotice: "",
+    playlistsAutoLoadedForSession: false,
   };
 
   const els = {
@@ -645,7 +646,9 @@ function mountStudioUi() {
 
   function renderAccount(snapshot) {
     els.accountBadge.setAttribute("data-connected", snapshot.connected ? "true" : "false");
-    els.accountBadge.textContent = snapshot.connected ? "Connecté" : "Déconnecté";
+    els.accountBadge.textContent = snapshot.connecting
+      ? "Connexion en cours…"
+      : snapshot.connected ? "Bibliothèque disponible" : "Non connecté";
     els.accountToggle.setAttribute("aria-pressed", snapshot.connected ? "true" : "false");
     els.accountToggle.setAttribute("data-connecting", snapshot.connecting ? "true" : "false");
     els.accountToggle.textContent = snapshot.connecting
@@ -859,9 +862,9 @@ function mountStudioUi() {
         createStateCard(
           plSnap.loadingLists ? "Chargement…" : "Aucune playlist",
           plSnap.loadingLists
-            ? "Récupération de vos playlists."
-            : "Vos playlists apparaîtront ici.",
-          plSnap.loadingLists ? null : "Charger les playlists",
+            ? "Récupération automatique de vos playlists."
+            : "Aucune playlist trouvée sur ce compte.",
+          plSnap.loadingLists ? null : "Actualiser",
           plSnap.loadingLists ? null : () => playlists.loadPlaylists(null)
         )
       );
@@ -2002,6 +2005,12 @@ function mountStudioUi() {
   }
 
   function renderAll(snapshot) {
+    if (!snapshot.connected) {
+      uiState.playlistsAutoLoadedForSession = false;
+    } else if (!uiState.playlistsAutoLoadedForSession) {
+      uiState.playlistsAutoLoadedForSession = true;
+      playlists.loadPlaylists(null);
+    }
     els.liveStatus.textContent = uiState.playlistNotice || snapshot.notice;
     renderAccount(snapshot);
     renderPlayerSlot(snapshot);
