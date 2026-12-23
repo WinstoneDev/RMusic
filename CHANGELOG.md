@@ -10,6 +10,7 @@
 - Ajout du module de file de séance en mémoire (`ui/queue.js`, `ui/tests/queue.html`, T09) préservant les doublons et l’immutabilité des sources.
 - Ajout des sept commandes studio fermées et des capacités/permissions isolées (`src-tauri/src/commands.rs`, `src-tauri/capabilities/studio.json`, `src-tauri/permissions/studio.toml`, `src-tauri/tests/ipc.rs`, T10) clôturant J2.
 - Câblage des sept commandes `#[tauri::command]` dans `src-tauri/src/lib.rs`, client IPC fermé (`ui/client.js`), contrôleur asynchrone recherche/compte (`ui/app.js`, `ui/studio.html`) rejetant les réponses tardives et tests hors ligne (`ui/tests/search.html`, `ui/tests/search.test.js`, T11).
+- Ajout du contrôleur de playlists paginées (`ui/playlists.js`), du helper `findNextEntry` (`ui/queue.js`), de leur intégration dans `ui/app.js` (préparation de file, pistes indisponibles signalées, passage manuel, purge complète sur déconnexion/`signed_out`) et des tests hors ligne (`ui/tests/playlists.html`, `ui/tests/playlists.test.js`, T12).
 
 - Ajout du banc MSIX qui vérifie l’identité effective d’un processus Windows avant l’essai du lecteur.
 - Ajout du prototype Tauri sous Windows et du banc WebView2 qui vérifie le refus des redirections principales.

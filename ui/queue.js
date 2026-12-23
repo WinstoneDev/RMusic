@@ -388,3 +388,28 @@ export function createSessionQueue() {
     snapshot
   });
 }
+
+/**
+ * Retourne l'entrée suivante dans la file de séance après `currentEntryId`
+ * (ou depuis le début si `currentEntryId` est null) satisfaisant `predicate`.
+ * Ne modifie ni la file ni la source ; la progression reste strictement manuelle.
+ */
+export function findNextEntry(entries, currentEntryId = null, predicate = () => true) {
+  if (!Array.isArray(entries) || entries.length === 0) {
+    return null;
+  }
+  const startIdx =
+    currentEntryId === null || currentEntryId === undefined
+      ? 0
+      : entries.findIndex((entry) => entry && entry.entryId === currentEntryId) + 1;
+  if (startIdx < 0 || startIdx >= entries.length) {
+    return null;
+  }
+  for (let i = startIdx; i < entries.length; i += 1) {
+    const candidate = entries[i];
+    if (predicate(candidate)) {
+      return candidate;
+    }
+  }
+  return null;
+}
