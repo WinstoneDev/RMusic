@@ -8,7 +8,7 @@ import {
 import { createPlaylistsController } from "./playlists.js";
 import { createSessionQueue } from "./queue.js";
 
-const COMPACT_BREAKPOINT = 1024;
+const COMPACT_BREAKPOINT = 1099;
 
 /**
  * Crée un contrôleur asynchrone sans dépendance au DOM.
@@ -293,6 +293,7 @@ function mountStudioUi() {
     queueCollapsed: window.innerWidth <= COMPACT_BREAKPOINT,
     userToggledQueue: false,
     pendingFocusKey: null,
+    playlistNotice: "",
   };
 
   const els = {
@@ -304,6 +305,7 @@ function mountStudioUi() {
     accountToggle: document.getElementById("account-toggle"),
     liveStatus: document.getElementById("live-status"),
     queueToggle: document.getElementById("queue-toggle"),
+    playlistsPanel: document.getElementById("playlists-panel"),
     playlistsCount: document.getElementById("playlists-count"),
     playlistsBody: document.getElementById("playlists-body"),
     playerSlot: document.getElementById("player-slot"),
@@ -312,28 +314,57 @@ function mountStudioUi() {
     playerSlotChannel: document.getElementById("player-slot-channel"),
     playerMetaNote: document.getElementById("player-meta-note"),
     playerClose: document.getElementById("player-close"),
+    catalogPanel: document.getElementById("catalog-panel"),
     catalogHeading: document.getElementById("catalog-heading"),
     catalogCount: document.getElementById("catalog-count"),
     catalogBody: document.getElementById("catalog-body"),
+    catalogQueueAll: document.querySelector(".js-catalog-queue-all"),
+    queuePanel: document.getElementById("queue-panel"),
     queueCount: document.getElementById("queue-count"),
     queueBody: document.getElementById("queue-body"),
-    stateButtons: Array.from(document.querySelectorAll("[data-state-btn]")),
+    queueNextAction: document.querySelector(".js-queue-next-action"),
+    queueSkipLink: document.querySelector('.skip-link[href="#queue-panel"]'),
   };
+
+  function describePlaylistsNotice(plSnap) {
+    if (plSnap.errorMessage) {
+      return plSnap.errorMessage;
+    }
+    if (plSnap.loadingTracks) {
+      return "Chargement de la playlist…";
+    }
+    if (plSnap.loadingLists) {
+      return "Chargement des playlists…";
+    }
+    if (uiState.catalogSource === "playlist" && plSnap.activePlaylistRef) {
+      const prefix = plSnap.activePlaylistTitle ? plSnap.activePlaylistTitle + " : " : "";
+      return prefix + plSnap.tracks.length + " titre(s).";
+    }
+    if (plSnap.playlists.length > 0) {
+      return plSnap.playlists.length + " playlist(s) chargée(s).";
+    }
+    return "";
+  }
 
   const client = createStudioClient();
   const queue = createSessionQueue();
   const playlists = createPlaylistsController(client, queue, (plSnap) => {
     if (plSnap.errorCode === "signed_out" && controller.getSnapshot().connected) {
       uiState.catalogSource = "search";
+      uiState.playlistNotice = "";
       controller.disconnect();
       return;
     }
+    uiState.playlistNotice = describePlaylistsNotice(plSnap);
     renderAll(controller.getSnapshot());
   });
   const controller = createStudioController(client, (snapshot) => {
+    uiState.playlistNotice = "";
     if (!snapshot.connected) {
       uiState.catalogSource = "search";
       playlists.purge();
+      uiState.playlistNotice = "";
+      renderAll(snapshot);
       return;
     }
     renderAll(snapshot);
@@ -357,11 +388,13 @@ function mountStudioUi() {
   }
 
   function createStateCard(title, description, buttonLabel, onAction) {
-    const card = el("div", "state-card");
-    card.appendChild(el("p", "state-card-title", title));
-    card.appendChild(el("p", "state-card-text", description));
+    const card = el("div", "state-block");
+    card.appendChild(el("p", "state-title", title));
+    if (description) {
+      card.appendChild(el("p", "state-text", description));
+    }
     if (buttonLabel && onAction) {
-      const btn = el("button", "btn btn-sm", buttonLabel);
+      const btn = el("button", "btn-text-action", buttonLabel);
       btn.type = "button";
       btn.addEventListener("click", onAction);
       card.appendChild(btn);
@@ -370,12 +403,11 @@ function mountStudioUi() {
   }
 
   function createErrorCard(title, description, buttonLabel, onAction) {
-    const card = el("div", "error-card");
-    card.setAttribute("role", "alert");
-    card.appendChild(el("p", "error-card-title", title));
-    card.appendChild(el("p", "error-card-text", description));
+    const card = el("div", "error-block");
+    card.appendChild(el("p", "error-title", title));
+    card.appendChild(el("p", "error-text", description));
     if (buttonLabel && onAction) {
-      const btn = el("button", "btn btn-sm", buttonLabel);
+      const btn = el("button", "btn-text-action", buttonLabel);
       btn.type = "button";
       btn.addEventListener("click", onAction);
       card.appendChild(btn);
@@ -383,16 +415,29 @@ function mountStudioUi() {
     return card;
   }
 
+  function formatIndex(index) {
+    return String(index + 1).padStart(2, "0");
+  }
+
   function syncQueueLayout() {
+    if (
+      uiState.queueCollapsed &&
+      els.queuePanel &&
+      document.activeElement &&
+      els.queuePanel.contains(document.activeElement)
+    ) {
+      els.queueToggle.focus();
+    }
     els.main.setAttribute("data-queue-collapsed", uiState.queueCollapsed ? "true" : "false");
     els.queueToggle.setAttribute("aria-expanded", uiState.queueCollapsed ? "false" : "true");
-    els.queueToggle.textContent = uiState.queueCollapsed ? "Afficher la file" : "Replier la file";
+    els.queueToggle.textContent = uiState.queueCollapsed ? "Afficher la file" : "Masquer la file";
   }
 
   function renderAccount(snapshot) {
     els.accountBadge.setAttribute("data-connected", snapshot.connected ? "true" : "false");
     els.accountBadge.textContent = snapshot.connected ? "Connecté" : "Déconnecté";
     els.accountToggle.setAttribute("aria-pressed", snapshot.connected ? "true" : "false");
+    els.accountToggle.setAttribute("data-connecting", snapshot.connecting ? "true" : "false");
     els.accountToggle.textContent = snapshot.connecting
       ? "Annuler la connexion"
       : snapshot.connected ? "Se déconnecter" : "Se connecter";
@@ -401,40 +446,155 @@ function mountStudioUi() {
 
   function renderPlayerSlot(snapshot) {
     if (!snapshot.selectedTrack) {
+      const closeHadFocus = document.activeElement === els.playerClose;
       els.playerSlot.setAttribute("data-has-track", "false");
-      els.playerSlotEyebrow.textContent = "En attente de sélection";
-      els.playerSlotTitle.textContent = "Aucun titre sélectionné";
-      els.playerSlotChannel.textContent =
-        "Choisissez un titre dans les résultats pour préparer cette zone.";
-      els.playerMetaNote.textContent =
-        "Contrôles et attribution officiels préservés ici, sans superposition.";
+      els.playerSlotEyebrow.hidden = true;
+      els.playerSlotEyebrow.textContent = "Titre sélectionné";
+      els.playerSlotTitle.textContent = "On écoute quoi\u202f?";
+      els.playerSlotChannel.hidden = false;
+      els.playerSlotChannel.textContent = snapshot.connected
+        ? "Recherchez un titre ou choisissez une playlist."
+        : "Connectez-vous pour rechercher un titre ou ouvrir vos playlists.";
       els.playerClose.disabled = true;
+      els.playerClose.hidden = true;
+      if (closeHadFocus && els.playerSlot) {
+        els.playerSlot.focus();
+      }
       return;
     }
 
     els.playerSlot.setAttribute("data-has-track", "true");
-    els.playerSlotEyebrow.textContent = "Lecteur officiel · RMusic";
+    els.playerSlotEyebrow.hidden = false;
+    els.playerSlotEyebrow.textContent = "Titre sélectionné";
     els.playerSlotTitle.textContent = snapshot.selectedTrack.title;
-    els.playerSlotChannel.textContent = snapshot.selectedTrack.channel;
-    els.playerMetaNote.textContent =
-      "Zone réservée active pour « " + snapshot.selectedTrack.title + " ».";
+    const channel = typeof snapshot.selectedTrack.channel === "string"
+      ? snapshot.selectedTrack.channel.trim()
+      : "";
+    els.playerSlotChannel.hidden = channel.length === 0;
+    els.playerSlotChannel.textContent = channel;
     els.playerClose.disabled = false;
+    els.playerClose.hidden = false;
+  }
+
+  function captureContainerFocus(container) {
+    const active = document.activeElement;
+    if (!container || !active || !container.contains(active)) {
+      return null;
+    }
+    return {
+      playlistRef: active.getAttribute("data-playlist-ref"),
+      trackRef: active.getAttribute("data-track-ref"),
+      trackIndex: active.getAttribute("data-track-index"),
+      queueTrackIndex: active.getAttribute("data-queue-track-index"),
+      pagination: active.classList.contains("pagination-btn"),
+      stateAction: active.classList.contains("btn-text-action"),
+    };
+  }
+
+  function restorePlaylistsFocus(saved) {
+    if (!saved || !els.playlistsBody) {
+      return;
+    }
+    let target = null;
+    if (saved.playlistRef) {
+      const buttons = els.playlistsBody.querySelectorAll(".playlist-btn");
+      for (const btn of buttons) {
+        if (btn.getAttribute("data-playlist-ref") === saved.playlistRef && !btn.disabled) {
+          target = btn;
+          break;
+        }
+      }
+    }
+    if (!target && saved.pagination) {
+      const more = els.playlistsBody.querySelector(".pagination-btn:not(:disabled)");
+      if (more) {
+        target = more;
+      } else {
+        const buttons = els.playlistsBody.querySelectorAll(".playlist-btn:not(:disabled)");
+        target = buttons.length > 0 ? buttons[buttons.length - 1] : null;
+      }
+    }
+    if (!target && saved.stateAction) {
+      target =
+        els.playlistsBody.querySelector(".playlist-btn:not(:disabled)") ||
+        els.playlistsBody.querySelector(".btn-text-action:not(:disabled)");
+    }
+    if (!target) {
+      target =
+        els.playlistsBody.querySelector("button:not(:disabled)") || els.playlistsPanel;
+    }
+    if (target) {
+      target.focus();
+    }
+  }
+
+  function restoreCatalogFocus(saved) {
+    if (!saved || !els.catalogBody) {
+      return;
+    }
+    let target = null;
+    if (saved.queueTrackIndex !== null) {
+      const qBtns = els.catalogBody.querySelectorAll(".track-queue-btn");
+      for (const btn of qBtns) {
+        if (btn.getAttribute("data-queue-track-index") === saved.queueTrackIndex && !btn.disabled) {
+          target = btn;
+          break;
+        }
+      }
+    }
+    if (!target && (saved.trackIndex !== null || saved.trackRef)) {
+      const mains = Array.from(els.catalogBody.querySelectorAll(".track-main"));
+      target =
+        mains.find(
+          (btn) =>
+            !btn.disabled &&
+            saved.trackIndex !== null &&
+            btn.getAttribute("data-track-index") === saved.trackIndex &&
+            (!saved.trackRef || btn.getAttribute("data-track-ref") === saved.trackRef)
+        ) ||
+        mains.find(
+          (btn) => !btn.disabled && saved.trackRef && btn.getAttribute("data-track-ref") === saved.trackRef
+        ) ||
+        mains.find((btn) => !btn.disabled) ||
+        null;
+    }
+    if (!target && saved.pagination) {
+      const more = els.catalogBody.querySelector(".pagination-btn:not(:disabled)");
+      if (more) {
+        target = more;
+      } else {
+        const mains = Array.from(els.catalogBody.querySelectorAll(".track-main:not(:disabled)"));
+        target = mains.length > 0 ? mains[mains.length - 1] : null;
+      }
+    }
+    if (!target) {
+      target =
+        els.catalogBody.querySelector("button:not(:disabled)") || els.catalogPanel;
+    }
+    if (target) {
+      target.focus();
+    }
   }
 
   function renderPlaylists(snapshot) {
+    const savedFocus = captureContainerFocus(els.playlistsBody);
     clearChildren(els.playlistsBody);
     const plSnap = playlists.getSnapshot();
     els.playlistsCount.textContent = String(plSnap.playlists.length);
+    if (els.playlistsPanel) {
+      els.playlistsPanel.setAttribute("aria-busy", plSnap.loadingLists ? "true" : "false");
+    }
 
     if (!snapshot.connected) {
       els.playlistsBody.appendChild(
         createStateCard(
-          "Compte déconnecté",
-          "Connectez-vous pour charger vos playlists en lecture seule.",
+          "Retrouvez vos playlists",
+          "Connectez-vous pour accéder à votre bibliothèque musicale.",
           "Se connecter",
           () => controller.connect()
         )
       );
+      restorePlaylistsFocus(savedFocus);
       return;
     }
 
@@ -447,28 +607,31 @@ function mountStudioUi() {
           () => playlists.loadPlaylists(null)
         )
       );
+      restorePlaylistsFocus(savedFocus);
       return;
     }
 
     if (plSnap.playlists.length === 0) {
       els.playlistsBody.appendChild(
         createStateCard(
-          plSnap.loadingLists ? "Chargement…" : "Mes playlists",
+          plSnap.loadingLists ? "Chargement…" : "Aucune playlist",
           plSnap.loadingLists
-            ? "Récupération de vos playlists en cours…"
-            : "Cliquez ci-dessous pour charger vos playlists à la demande.",
+            ? "Récupération de vos playlists."
+            : "Vos playlists apparaîtront ici.",
           plSnap.loadingLists ? null : "Charger les playlists",
           plSnap.loadingLists ? null : () => playlists.loadPlaylists(null)
         )
       );
+      restorePlaylistsFocus(savedFocus);
       return;
     }
 
-    const list = el("ul", "item-list");
+    const list = el("ul", "playlist-list");
     for (const pl of plSnap.playlists) {
       const li = document.createElement("li");
       const btn = el("button", "playlist-btn");
       btn.type = "button";
+      btn.setAttribute("data-playlist-ref", pl.playlistRef);
       const isSelected =
         uiState.catalogSource === "playlist" && plSnap.activePlaylistRef === pl.playlistRef;
       btn.setAttribute("aria-current", isSelected ? "true" : "false");
@@ -483,7 +646,7 @@ function mountStudioUi() {
     els.playlistsBody.appendChild(list);
 
     if (plSnap.playlistsNext) {
-      const moreBtn = el("button", "btn btn-secondary btn-sm", "Charger plus de playlists");
+      const moreBtn = el("button", "btn-text-action pagination-btn", "Charger plus de playlists");
       moreBtn.type = "button";
       moreBtn.disabled = plSnap.loadingLists;
       moreBtn.addEventListener("click", () => playlists.loadPlaylists(plSnap.playlistsNext));
@@ -497,6 +660,7 @@ function mountStudioUi() {
         "Lecture seule en mémoire. Pour révoquer un accès Google, ouvrez les paramètres de votre compte."
       )
     );
+    restorePlaylistsFocus(savedFocus);
   }
 
   function addToQueue(track) {
@@ -507,10 +671,12 @@ function mountStudioUi() {
       availability: track.availability === "unavailable" ? "unavailable" : "candidate",
     });
     renderQueue();
-    els.liveStatus.textContent = "Ajouté à la file de séance : " + track.title + ".";
+    els.liveStatus.textContent = "Ajouté à la file : " + track.title + ".";
   }
 
   function renderCatalog(snapshot) {
+    const savedFocus = captureContainerFocus(els.catalogBody);
+    const queueAllHadFocus = document.activeElement === els.catalogQueueAll;
     clearChildren(els.catalogBody);
     const plSnap = playlists.getSnapshot();
     const isPlaylist = uiState.catalogSource === "playlist";
@@ -520,118 +686,158 @@ function mountStudioUi() {
     const errorCode = isPlaylist ? plSnap.errorCode : snapshot.errorCode;
     const isBusy = isPlaylist ? plSnap.loadingTracks : snapshot.busy;
 
+    if (els.catalogPanel) {
+      els.catalogPanel.setAttribute("aria-busy", isBusy ? "true" : "false");
+    }
+    if (els.catalogQueueAll) {
+      els.catalogQueueAll.hidden = !(isPlaylist && items.length > 0 && !errorMessage);
+      if (queueAllHadFocus && els.catalogQueueAll.hidden && els.catalogPanel) {
+        els.catalogPanel.focus();
+      }
+    }
+
     els.catalogHeading.textContent = isPlaylist
-      ? plSnap.activePlaylistTitle
-        ? "Playlist : " + plSnap.activePlaylistTitle
-        : "Playlist"
-      : snapshot.lastQuery
-        ? "Résultats pour « " + snapshot.lastQuery + " »"
-        : "Résultats de recherche";
+      ? plSnap.activePlaylistTitle || "Playlist"
+      : "Résultats";
 
     if (errorMessage) {
       els.catalogCount.textContent = "0";
+      const canRetry =
+        errorCode === "signed_out" ||
+        (errorCode === "offline" && !snapshot.connected) ||
+        (isPlaylist && Boolean(plSnap.activePlaylistRef)) ||
+        (!isPlaylist && Boolean(snapshot.lastQuery));
+      const errTitle =
+        errorCode === "offline" && !snapshot.connected
+          ? "Connexion impossible"
+          : "Action impossible";
       els.catalogBody.appendChild(
         createErrorCard(
-          "Action impossible",
+          errTitle,
           errorMessage,
-          errorCode === "signed_out" ? "Se connecter" : "Réessayer",
-          () => {
-            if (errorCode === "signed_out") {
-              controller.connect();
-            } else if (isPlaylist && plSnap.activePlaylistRef) {
-              playlists.openPlaylist(plSnap.activePlaylistRef, null);
-            } else if (snapshot.lastQuery) {
-              controller.search(snapshot.lastQuery);
-            }
-          }
+          canRetry ? (errorCode === "signed_out" ? "Se connecter" : "Réessayer") : null,
+          canRetry
+            ? () => {
+                if (errorCode === "signed_out" || (errorCode === "offline" && !snapshot.connected)) {
+                  controller.connect();
+                } else if (isPlaylist && plSnap.activePlaylistRef) {
+                  playlists.openPlaylist(plSnap.activePlaylistRef, null);
+                } else if (snapshot.lastQuery) {
+                  controller.search(snapshot.lastQuery);
+                }
+              }
+            : null
         )
       );
+      restoreCatalogFocus(savedFocus);
       return;
     }
 
     if (isBusy && items.length === 0) {
       els.catalogCount.textContent = "…";
       els.catalogBody.appendChild(
-        createStateCard("Chargement en cours", "Récupération des pistes…", null, null)
+        createStateCard(
+          isPlaylist ? "Chargement…" : "Recherche en cours…",
+          "Récupération des titres.",
+          null,
+          null
+        )
       );
+      restoreCatalogFocus(savedFocus);
       return;
     }
 
     if (items.length === 0) {
       els.catalogCount.textContent = "0";
+      if (!isPlaylist && !snapshot.connected) {
+        els.catalogBody.appendChild(
+          createStateCard(
+            "Trouvez votre prochain morceau",
+            "Connectez-vous pour rechercher un titre ou parcourir vos playlists.",
+            null,
+            null
+          )
+        );
+        restoreCatalogFocus(savedFocus);
+        return;
+      }
       els.catalogBody.appendChild(
         createStateCard(
           isPlaylist
             ? "Playlist vide"
             : snapshot.lastQuery
               ? "Aucun résultat"
-              : "Recherche manuelle",
+              : "Trouvez votre prochain morceau",
           isPlaylist
-            ? "Aucun titre retourné pour cette playlist."
+            ? "Aucun titre disponible dans cette playlist."
             : snapshot.lastQuery
-              ? "Aucun titre retourné pour cette requête."
-              : "Saisissez un morceau ou un artiste puis validez avec Rechercher.",
+              ? "Essayez un autre titre ou un nom d’artiste."
+              : "Saisissez un titre ou un nom d’artiste dans la recherche.",
           null,
           null
         )
       );
+      restoreCatalogFocus(savedFocus);
       return;
     }
 
     els.catalogCount.textContent = String(items.length);
 
-    if (isPlaylist && items.length > 0) {
-      const prepBtn = el("button", "btn btn-secondary btn-sm", "Préparer la file");
-      prepBtn.type = "button";
-      prepBtn.addEventListener("click", () => {
-        const res = playlists.prepareQueueFromPlaylist({ replace: false });
-        const suffix =
-          res.unavailableCount > 0
-            ? " (" + res.unavailableCount + " indisponible(s) signalée(s))"
-            : "";
-        els.liveStatus.textContent =
-          res.added + " titre(s) ajouté(s) à la file de séance" + suffix + ".";
-        renderQueue();
-      });
-      els.catalogBody.appendChild(prepBtn);
-    }
+    const list = el("ul", "catalog-list");
 
-    const list = el("ul", "item-list");
-
-    for (const track of items) {
+    items.forEach((track, index) => {
       const li = el("li", "track-row");
       const isUnavailable = track.availability === "unavailable";
       const isActive =
-        snapshot.selectedTrack && snapshot.selectedTrack.trackRef === track.trackRef;
+        Boolean(snapshot.selectedTrack && snapshot.selectedTrack.trackRef === track.trackRef);
       li.setAttribute("data-active", isActive ? "true" : "false");
       li.setAttribute("data-unavailable", isUnavailable ? "true" : "false");
 
-      const info = el("div", "track-info");
-      info.appendChild(el("p", "track-title", track.title));
-      const subText = isUnavailable ? track.channel + " · Indisponible" : track.channel;
-      info.appendChild(el("p", "track-sub", subText));
-      li.appendChild(info);
+      const mainBtn = el("button", "track-main");
+      mainBtn.type = "button";
+      mainBtn.disabled = isUnavailable;
+      mainBtn.setAttribute("data-track-ref", track.trackRef);
+      mainBtn.setAttribute("data-track-index", String(index));
+      if (isActive) {
+        mainBtn.setAttribute("aria-current", "true");
+      }
+      mainBtn.appendChild(el("span", "track-index", formatIndex(index)));
 
-      const actions = el("div", "track-actions");
-      const selectBtn = el("button", "btn btn-sm", isActive ? "Préparé" : "Sélectionner");
-      selectBtn.type = "button";
-      selectBtn.disabled = isUnavailable;
-      selectBtn.addEventListener("click", () => controller.selectTrack(track));
-      actions.appendChild(selectBtn);
+      const meta = el("span", "track-meta");
+      meta.appendChild(el("span", "track-title", track.title));
+      const channelText = typeof track.channel === "string" ? track.channel.trim() : "";
+      const subText = isUnavailable
+        ? channelText
+          ? channelText + " · Indisponible"
+          : "Indisponible"
+        : channelText;
+      if (subText) {
+        meta.appendChild(el("span", "track-sub", subText));
+      }
+      mainBtn.appendChild(meta);
 
-      const queueBtn = el("button", "btn btn-ghost btn-sm", "+ File");
+      const durationText = typeof track.duration === "string" ? track.duration.trim() : "";
+      if (durationText) {
+        mainBtn.appendChild(el("span", "track-duration", durationText));
+      }
+
+      mainBtn.addEventListener("click", () => controller.selectTrack(track));
+      li.appendChild(mainBtn);
+
+      const queueBtn = el("button", "track-queue-btn", "+ File");
       queueBtn.type = "button";
+      queueBtn.setAttribute("data-queue-track-index", String(index));
+      queueBtn.setAttribute("aria-label", "Ajouter à la file : " + track.title);
       queueBtn.addEventListener("click", () => addToQueue(track));
-      actions.appendChild(queueBtn);
+      li.appendChild(queueBtn);
 
-      li.appendChild(actions);
       list.appendChild(li);
-    }
+    });
 
     els.catalogBody.appendChild(list);
 
     if (nextCursor) {
-      const moreBtn = el("button", "btn btn-secondary btn-sm", "Charger la suite");
+      const moreBtn = el("button", "btn-text-action pagination-btn", "Charger la suite");
       moreBtn.type = "button";
       moreBtn.disabled = isBusy;
       moreBtn.addEventListener("click", () => {
@@ -643,6 +849,7 @@ function mountStudioUi() {
       });
       els.catalogBody.appendChild(moreBtn);
     }
+    restoreCatalogFocus(savedFocus);
   }
 
   function moveQueueItem(entryId, delta) {
@@ -659,14 +866,14 @@ function mountStudioUi() {
     const idx = entries.findIndex((entry) => entry.entryId === entryId);
     const fallback = entries[idx + 1] || entries[idx - 1] || null;
     queue.remove(entryId);
-    uiState.pendingFocusKey = fallback ? fallback.entryId + ":remove" : null;
+    uiState.pendingFocusKey = fallback ? fallback.entryId + ":remove" : "queue:empty";
     renderQueue();
   }
 
   async function handleManualNext() {
     const candidate = playlists.peekNextCandidate();
     if (!candidate) {
-      els.liveStatus.textContent = "Aucun titre lisible suivant dans la file de séance.";
+      els.liveStatus.textContent = "Aucun titre lisible suivant dans la file.";
       return;
     }
     const res = await controller.selectTrack(candidate.track);
@@ -677,30 +884,43 @@ function mountStudioUi() {
   }
 
   function renderQueue() {
+    const nextActionHadFocus = document.activeElement === els.queueNextAction;
+    const bodyHadFocus = Boolean(
+      els.queueBody && document.activeElement && els.queueBody.contains(document.activeElement)
+    );
     clearChildren(els.queueBody);
     const qSnap = queue.snapshot();
     const plSnap = playlists.getSnapshot();
     els.queueCount.textContent = String(qSnap.entries.length);
 
+    if (els.queueNextAction) {
+      els.queueNextAction.hidden = qSnap.entries.length === 0;
+      els.queueNextAction.disabled = playlists.peekNextCandidate() === null;
+    }
+
     if (qSnap.entries.length === 0) {
       els.queueBody.appendChild(
         createStateCard(
-          "File de séance vide",
-          "Ajoutez des titres depuis les résultats ou une playlist pour préparer votre séance.",
+          "La file est vide",
+          "Ajoutez des titres depuis une recherche ou une playlist.",
           null,
           null
         )
       );
+      const shouldFocusEmptyQueue =
+        uiState.pendingFocusKey === "queue:empty" || nextActionHadFocus || bodyHadFocus;
+      uiState.pendingFocusKey = null;
+      if (shouldFocusEmptyQueue) {
+        if (uiState.queueCollapsed && els.queueToggle) {
+          els.queueToggle.focus();
+        } else if (els.queuePanel) {
+          els.queuePanel.focus();
+        }
+      }
       return;
     }
 
-    const nextBtn = el("button", "btn btn-secondary btn-sm", "Suivant manuel");
-    nextBtn.type = "button";
-    nextBtn.disabled = playlists.peekNextCandidate() === null;
-    nextBtn.addEventListener("click", handleManualNext);
-    els.queueBody.appendChild(nextBtn);
-
-    const list = el("ol", "item-list");
+    const list = el("ol", "queue-list");
     let focusTarget = null;
 
     qSnap.entries.forEach((entry, index) => {
@@ -711,43 +931,58 @@ function mountStudioUi() {
       li.setAttribute("data-unavailable", isUnavailable ? "true" : "false");
       li.setAttribute("data-current", isCurrent ? "true" : "false");
 
-      const top = el("div", "queue-row-top");
-      top.appendChild(el("span", "queue-index", String(index + 1)));
+      li.appendChild(el("span", "queue-index", formatIndex(index)));
 
-      const info = el("div", "track-info");
-      info.appendChild(el("p", "track-title", track.title));
-      const subText = isUnavailable ? track.channel + " · Indisponible" : track.channel;
-      info.appendChild(el("p", "track-sub", subText));
-      top.appendChild(info);
-      li.appendChild(top);
+      const meta = el("div", "queue-meta");
+      meta.appendChild(el("p", "track-title", track.title));
+      const channelText = typeof track.channel === "string" ? track.channel.trim() : "";
+      const subText = isUnavailable
+        ? channelText
+          ? channelText + " · Indisponible"
+          : "Indisponible"
+        : channelText;
+      if (subText) {
+        meta.appendChild(el("p", "track-sub", subText));
+      }
+      li.appendChild(meta);
 
       const controls = el("div", "queue-controls");
 
-      const upBtn = el("button", "icon-btn", "Monter");
+      const upBtn = el("button", "btn-queue-icon", "↑");
       upBtn.type = "button";
       upBtn.disabled = index === 0;
+      upBtn.setAttribute("aria-label", "Monter dans la file : " + track.title);
       upBtn.addEventListener("click", () => moveQueueItem(entry.entryId, -1));
-      if (uiState.pendingFocusKey === entry.entryId + ":up" && !upBtn.disabled) {
-        focusTarget = upBtn;
-      }
       controls.appendChild(upBtn);
 
-      const downBtn = el("button", "icon-btn", "Descendre");
+      const downBtn = el("button", "btn-queue-icon", "↓");
       downBtn.type = "button";
       downBtn.disabled = index === qSnap.entries.length - 1;
+      downBtn.setAttribute("aria-label", "Descendre dans la file : " + track.title);
       downBtn.addEventListener("click", () => moveQueueItem(entry.entryId, 1));
-      if (uiState.pendingFocusKey === entry.entryId + ":down" && !downBtn.disabled) {
-        focusTarget = downBtn;
-      }
       controls.appendChild(downBtn);
 
-      const removeBtn = el("button", "icon-btn", "Retirer");
+      const removeBtn = el("button", "btn-queue-icon", "×");
       removeBtn.type = "button";
+      removeBtn.setAttribute("aria-label", "Retirer de la file : " + track.title);
       removeBtn.addEventListener("click", () => removeQueueItem(entry.entryId));
-      if (!focusTarget && uiState.pendingFocusKey === entry.entryId + ":remove") {
-        focusTarget = removeBtn;
-      }
       controls.appendChild(removeBtn);
+
+      if (uiState.pendingFocusKey === entry.entryId + ":up") {
+        focusTarget = !upBtn.disabled ? upBtn : !downBtn.disabled ? downBtn : removeBtn;
+      } else if (uiState.pendingFocusKey === entry.entryId + ":down") {
+        focusTarget = !downBtn.disabled ? downBtn : !upBtn.disabled ? upBtn : removeBtn;
+      } else if (!focusTarget && uiState.pendingFocusKey === entry.entryId + ":remove") {
+        focusTarget = removeBtn;
+      } else if (
+        !focusTarget &&
+        nextActionHadFocus &&
+        els.queueNextAction &&
+        (els.queueNextAction.disabled || els.queueNextAction.hidden) &&
+        isCurrent
+      ) {
+        focusTarget = !upBtn.disabled ? upBtn : !downBtn.disabled ? downBtn : removeBtn;
+      }
 
       li.appendChild(controls);
       list.appendChild(li);
@@ -755,13 +990,18 @@ function mountStudioUi() {
 
     els.queueBody.appendChild(list);
     uiState.pendingFocusKey = null;
+    if (!focusTarget && nextActionHadFocus && els.queueNextAction && (els.queueNextAction.disabled || els.queueNextAction.hidden)) {
+      focusTarget = els.queueBody.querySelector("button:not(:disabled)") || els.queuePanel;
+    } else if (!focusTarget && bodyHadFocus) {
+      focusTarget = els.queueBody.querySelector("button:not(:disabled)") || els.queuePanel;
+    }
     if (focusTarget) {
       focusTarget.focus();
     }
   }
 
   function renderAll(snapshot) {
-    els.liveStatus.textContent = snapshot.notice;
+    els.liveStatus.textContent = uiState.playlistNotice || snapshot.notice;
     renderAccount(snapshot);
     renderPlayerSlot(snapshot);
     renderPlaylists(snapshot);
@@ -772,6 +1012,7 @@ function mountStudioUi() {
   els.searchForm.addEventListener("submit", (event) => {
     event.preventDefault();
     uiState.catalogSource = "search";
+    uiState.playlistNotice = "";
     controller.search(els.searchInput.value, null);
   });
 
@@ -788,14 +1029,41 @@ function mountStudioUi() {
     controller.closePlayer();
   });
 
+  if (els.catalogQueueAll) {
+    els.catalogQueueAll.addEventListener("click", () => {
+      const res = playlists.prepareQueueFromPlaylist({ replace: false });
+      const suffix =
+        res.unavailableCount > 0
+          ? " (" + res.unavailableCount + " indisponible(s) signalée(s))"
+          : "";
+      els.liveStatus.textContent =
+        res.added + " titre(s) ajouté(s) à la file" + suffix + ".";
+      renderQueue();
+    });
+  }
+
+  if (els.queueNextAction) {
+    els.queueNextAction.addEventListener("click", handleManualNext);
+  }
+
   els.queueToggle.addEventListener("click", () => {
     uiState.queueCollapsed = !uiState.queueCollapsed;
     uiState.userToggledQueue = true;
     syncQueueLayout();
   });
 
-  for (const btn of els.stateButtons) {
-    btn.disabled = true;
+  if (els.queueSkipLink) {
+    els.queueSkipLink.addEventListener("click", (event) => {
+      if (uiState.queueCollapsed) {
+        event.preventDefault();
+        uiState.queueCollapsed = false;
+        uiState.userToggledQueue = true;
+        syncQueueLayout();
+        if (els.queuePanel) {
+          els.queuePanel.focus();
+        }
+      }
+    });
   }
 
   window.addEventListener("resize", () => {

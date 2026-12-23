@@ -2,6 +2,7 @@
 
 ## Non publié
 
+- Refonte visuelle « Liquid Glass » de l’interface Studio (`ui/studio.html`, `ui/styles.css`, `ui/app.js`) : architecture CSS en 9 `@layer`, barres et en-têtes en verre givré sans double superposition, scène cerise `#player-slot`, grille réactive bureau/compact, contrastes WCAG 2.2 AA et modes `prefers-reduced-motion`, `prefers-reduced-transparency` et `forced-colors`, sous CSP stricte inchangée.
 - Ajout du transport HTTPS Rust pour les trois lectures YouTube Data API, avec refus des redirections et réponses bornées.
 - Branchement des commandes Studio sur OAuth Desktop et le transport HTTPS sous Windows. Connexion et requêtes sur des threads de travail, annulation depuis Studio, jeton en mémoire Rust et rejet des résultats d’une session invalidée. Le lancement du Studio intégré et la recette Google restent à valider.
 - Activation de la fenêtre locale Studio (`ui/studio.html`, capacité `studio` fermée, CSP `frame-src 'none'`, liste blanche de navigation exacte) et intégration de la vue lecteur officielle isolée (`player`, sans capability, identité MSIX requise, confinement `Fetch` `Referer`, fermeture sur réduction/fermeture/déconnexion). Recette Windows MSIX et consentement Google en attente.
