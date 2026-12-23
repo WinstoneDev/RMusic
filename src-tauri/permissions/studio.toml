@@ -8,5 +8,6 @@ commands.allow = [
   "playlists",
   "tracks",
   "select",
+  "resize_player",
   "close_player",
 ]

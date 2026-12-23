@@ -28,6 +28,7 @@ pub fn run() {
             commands::playlists,
             commands::tracks,
             commands::select,
+            commands::resize_player,
             commands::close_player,
         ])
         .setup(|app| {

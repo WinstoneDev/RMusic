@@ -83,6 +83,43 @@ function assertOptionalCursor(cursor) {
   return cursor;
 }
 
+const ALLOWED_THUMB_PREFIXES = Object.freeze([
+  "data:image/jpeg;base64,",
+  "data:image/png;base64,",
+  "data:image/webp;base64,",
+]);
+
+function sanitizeThumbnail(raw) {
+  if (typeof raw !== "string" || raw.length === 0 || raw.length > 240_000) {
+    return null;
+  }
+  return ALLOWED_THUMB_PREFIXES.some((prefix) => raw.startsWith(prefix)) ? raw : null;
+}
+
+function sanitizeBounds(bounds) {
+  if (!bounds || typeof bounds !== "object") {
+    return null;
+  }
+  const { x, y, width, height } = bounds;
+  if (
+    !Number.isFinite(x) ||
+    !Number.isFinite(y) ||
+    !Number.isFinite(width) ||
+    !Number.isFinite(height) ||
+    x < 0 ||
+    y < 0 ||
+    x > 8192 ||
+    y > 8192 ||
+    width < 200 ||
+    height < 150 ||
+    width > 8192 ||
+    height > 8192
+  ) {
+    return null;
+  }
+  return { x, y, width, height };
+}
+
 function sanitizeTrack(raw) {
   if (!raw || typeof raw !== "object") {
     return null;
@@ -93,12 +130,12 @@ function sanitizeTrack(raw) {
   const title = typeof raw.title === "string" ? raw.title.slice(0, 512) : "";
   const channel = typeof raw.channel === "string" ? raw.channel.slice(0, 512) : "";
   const availability = raw.availability === "unavailable" ? "unavailable" : "candidate";
-  return Object.freeze({
-    trackRef: raw.trackRef,
-    title,
-    channel,
-    availability,
-  });
+  const thumbnail = sanitizeThumbnail(raw.thumbnail);
+  return Object.freeze(
+    thumbnail
+      ? { trackRef: raw.trackRef, title, channel, availability, thumbnail }
+      : { trackRef: raw.trackRef, title, channel, availability }
+  );
 }
 
 function sanitizePlaylist(raw) {
@@ -109,10 +146,12 @@ function sanitizePlaylist(raw) {
     return null;
   }
   const title = typeof raw.title === "string" ? raw.title.slice(0, 512) : "";
-  return Object.freeze({
-    playlistRef: raw.playlistRef,
-    title,
-  });
+  const thumbnail = sanitizeThumbnail(raw.thumbnail);
+  return Object.freeze(
+    thumbnail
+      ? { playlistRef: raw.playlistRef, title, thumbnail }
+      : { playlistRef: raw.playlistRef, title }
+  );
 }
 
 function sanitizePage(raw, mapItem) {
@@ -197,12 +236,23 @@ export function createStudioClient(options = {}) {
       return sanitizePage(response, sanitizeTrack);
     },
 
-    async select(trackRef) {
+    async select(trackRef, bounds = null) {
       if (!isValidRef(trackRef)) {
         throw makeClientError("invalid");
       }
-      const response = await call("select", { trackRef });
+      const cleanBounds = sanitizeBounds(bounds);
+      const payload = cleanBounds ? { trackRef, bounds: cleanBounds } : { trackRef };
+      const response = await call("select", payload);
       return sanitizeStatus(response, "opened");
+    },
+
+    async resizePlayer(bounds) {
+      const cleanBounds = sanitizeBounds(bounds);
+      if (!cleanBounds) {
+        return null;
+      }
+      const response = await call("resize_player", cleanBounds);
+      return sanitizeStatus(response, "resized");
     },
 
     async closePlayer() {

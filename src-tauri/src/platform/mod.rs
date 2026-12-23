@@ -2,7 +2,9 @@
 mod windows;
 
 #[cfg(windows)]
-pub(crate) use windows::player::install_player_for_host;
+pub(crate) use windows::player::{
+    dock_player_window, install_player_for_host, reposition_player_window,
+};
 
 #[cfg(all(windows, feature = "player-bench"))]
 pub(crate) use windows::player::install_player;

@@ -205,7 +205,7 @@ export function createStudioController(client, onChange = () => {}) {
     }
   }
 
-  async function selectTrack(track) {
+  async function selectTrack(track, bounds = null) {
     if (!track || typeof track.trackRef !== "string") {
       applyError("invalid");
       emit();
@@ -228,16 +228,16 @@ export function createStudioController(client, onChange = () => {}) {
     const opSelect = ++selectEpoch;
     state.errorCode = null;
     state.errorMessage = null;
-    state.notice = "Ouverture de « " + track.title + " » dans la zone lecteur…";
+    state.notice = "Ouverture de « " + track.title + " » dans le lecteur intégré…";
     emit();
 
     try {
-      await client.select(track.trackRef);
+      await client.select(track.trackRef, bounds);
       if (opSession !== sessionEpoch || opSelect !== selectEpoch) {
         return { dropped: true };
       }
       state.selectedTrack = { ...track };
-      state.notice = "Lecteur préparé pour « " + track.title + " » (sans quitter RMusic).";
+      state.notice = "Lecteur intégré prêt pour « " + track.title + " ».";
       emit();
       return { ok: true };
     } catch (err) {
@@ -309,11 +309,13 @@ function mountStudioUi() {
     playlistsCount: document.getElementById("playlists-count"),
     playlistsBody: document.getElementById("playlists-body"),
     playerSlot: document.getElementById("player-slot"),
+    playerSlotThumb: document.getElementById("player-slot-thumb"),
     playerSlotEyebrow: document.getElementById("player-slot-eyebrow"),
     playerSlotTitle: document.getElementById("player-slot-title"),
     playerSlotChannel: document.getElementById("player-slot-channel"),
     playerMetaNote: document.getElementById("player-meta-note"),
     playerClose: document.getElementById("player-close"),
+    playerEmbedMount: document.getElementById("player-embed-mount"),
     catalogPanel: document.getElementById("catalog-panel"),
     catalogHeading: document.getElementById("catalog-heading"),
     catalogCount: document.getElementById("catalog-count"),
@@ -419,6 +421,61 @@ function mountStudioUi() {
     return String(index + 1).padStart(2, "0");
   }
 
+  function createThumb(thumbnail, label, extraClass) {
+    const frame = el("span", "thumb-frame " + extraClass);
+    frame.setAttribute("aria-hidden", "true");
+    if (
+      typeof thumbnail === "string" &&
+      (thumbnail.startsWith("data:image/jpeg;base64,") ||
+        thumbnail.startsWith("data:image/png;base64,") ||
+        thumbnail.startsWith("data:image/webp;base64,"))
+    ) {
+      const img = document.createElement("img");
+      img.className = "thumb-img";
+      img.src = thumbnail;
+      img.alt = "";
+      img.decoding = "async";
+      frame.appendChild(img);
+    } else {
+      const initial = (typeof label === "string" && label.trim().charAt(0).toUpperCase()) || "♪";
+      frame.appendChild(el("span", "thumb-monogram", initial));
+    }
+    return frame;
+  }
+
+  function getEmbedBounds() {
+    if (!els.playerEmbedMount) {
+      return null;
+    }
+    const rect = els.playerEmbedMount.getBoundingClientRect();
+    if (rect.width < 200 || rect.height < 150) {
+      return null;
+    }
+    return {
+      x: Math.max(0, rect.left),
+      y: Math.max(0, rect.top),
+      width: rect.width,
+      height: rect.height,
+    };
+  }
+
+  let resizeRaf = 0;
+  function schedulePlayerSync() {
+    if (!controller.getSnapshot().selectedTrack || !els.playerEmbedMount) {
+      return;
+    }
+    if (resizeRaf) {
+      cancelAnimationFrame(resizeRaf);
+    }
+    resizeRaf = requestAnimationFrame(() => {
+      resizeRaf = 0;
+      const bounds = getEmbedBounds();
+      if (bounds && typeof client.resizePlayer === "function") {
+        client.resizePlayer(bounds).catch(() => {});
+      }
+    });
+  }
+
   function syncQueueLayout() {
     if (
       uiState.queueCollapsed &&
@@ -431,6 +488,7 @@ function mountStudioUi() {
     els.main.setAttribute("data-queue-collapsed", uiState.queueCollapsed ? "true" : "false");
     els.queueToggle.setAttribute("aria-expanded", uiState.queueCollapsed ? "false" : "true");
     els.queueToggle.textContent = uiState.queueCollapsed ? "Afficher la file" : "Masquer la file";
+    schedulePlayerSync();
   }
 
   function renderAccount(snapshot) {
@@ -448,6 +506,10 @@ function mountStudioUi() {
     if (!snapshot.selectedTrack) {
       const closeHadFocus = document.activeElement === els.playerClose;
       els.playerSlot.setAttribute("data-has-track", "false");
+      if (els.playerSlotThumb) {
+        clearChildren(els.playerSlotThumb);
+        els.playerSlotThumb.hidden = true;
+      }
       els.playerSlotEyebrow.hidden = true;
       els.playerSlotEyebrow.textContent = "Titre sélectionné";
       els.playerSlotTitle.textContent = "On écoute quoi\u202f?";
@@ -464,6 +526,17 @@ function mountStudioUi() {
     }
 
     els.playerSlot.setAttribute("data-has-track", "true");
+    if (els.playerSlotThumb) {
+      clearChildren(els.playerSlotThumb);
+      els.playerSlotThumb.appendChild(
+        createThumb(
+          snapshot.selectedTrack.thumbnail,
+          snapshot.selectedTrack.title,
+          "thumb-stage"
+        )
+      );
+      els.playerSlotThumb.hidden = false;
+    }
     els.playerSlotEyebrow.hidden = false;
     els.playerSlotEyebrow.textContent = "Titre sélectionné";
     els.playerSlotTitle.textContent = snapshot.selectedTrack.title;
@@ -474,6 +547,7 @@ function mountStudioUi() {
     els.playerSlotChannel.textContent = channel;
     els.playerClose.disabled = false;
     els.playerClose.hidden = false;
+    schedulePlayerSync();
   }
 
   function captureContainerFocus(container) {
@@ -635,6 +709,7 @@ function mountStudioUi() {
       const isSelected =
         uiState.catalogSource === "playlist" && plSnap.activePlaylistRef === pl.playlistRef;
       btn.setAttribute("aria-current", isSelected ? "true" : "false");
+      btn.appendChild(createThumb(pl.thumbnail, pl.title, "thumb-playlist"));
       btn.appendChild(el("span", "playlist-title", pl.title));
       btn.addEventListener("click", () => {
         uiState.catalogSource = "playlist";
@@ -664,12 +739,22 @@ function mountStudioUi() {
   }
 
   function addToQueue(track) {
-    queue.add({
-      trackRef: track.trackRef,
-      title: track.title,
-      channel: track.channel,
-      availability: track.availability === "unavailable" ? "unavailable" : "candidate",
-    });
+    queue.add(
+      track.thumbnail
+        ? {
+            trackRef: track.trackRef,
+            title: track.title,
+            channel: track.channel,
+            availability: track.availability === "unavailable" ? "unavailable" : "candidate",
+            thumbnail: track.thumbnail,
+          }
+        : {
+            trackRef: track.trackRef,
+            title: track.title,
+            channel: track.channel,
+            availability: track.availability === "unavailable" ? "unavailable" : "candidate",
+          }
+    );
     renderQueue();
     els.liveStatus.textContent = "Ajouté à la file : " + track.title + ".";
   }
@@ -802,6 +887,7 @@ function mountStudioUi() {
         mainBtn.setAttribute("aria-current", "true");
       }
       mainBtn.appendChild(el("span", "track-index", formatIndex(index)));
+      mainBtn.appendChild(createThumb(track.thumbnail, track.title, "thumb-track"));
 
       const meta = el("span", "track-meta");
       meta.appendChild(el("span", "track-title", track.title));
@@ -821,7 +907,10 @@ function mountStudioUi() {
         mainBtn.appendChild(el("span", "track-duration", durationText));
       }
 
-      mainBtn.addEventListener("click", () => controller.selectTrack(track));
+      mainBtn.addEventListener("click", () => {
+        els.playerSlot.setAttribute("data-has-track", "true");
+        controller.selectTrack(track, getEmbedBounds());
+      });
       li.appendChild(mainBtn);
 
       const queueBtn = el("button", "track-queue-btn", "+ File");
@@ -876,7 +965,8 @@ function mountStudioUi() {
       els.liveStatus.textContent = "Aucun titre lisible suivant dans la file.";
       return;
     }
-    const res = await controller.selectTrack(candidate.track);
+    els.playerSlot.setAttribute("data-has-track", "true");
+    const res = await controller.selectTrack(candidate.track, getEmbedBounds());
     if (res && res.ok) {
       playlists.markEntryCurrent(candidate.entryId);
     }
@@ -932,6 +1022,7 @@ function mountStudioUi() {
       li.setAttribute("data-current", isCurrent ? "true" : "false");
 
       li.appendChild(el("span", "queue-index", formatIndex(index)));
+      li.appendChild(createThumb(track.thumbnail, track.title, "thumb-queue"));
 
       const meta = el("div", "queue-meta");
       meta.appendChild(el("p", "track-title", track.title));
@@ -1074,8 +1165,15 @@ function mountStudioUi() {
     } else if (!shouldCollapse && uiState.queueCollapsed && !uiState.userToggledQueue) {
       uiState.queueCollapsed = false;
       syncQueueLayout();
+    } else {
+      schedulePlayerSync();
     }
   });
+
+  if (typeof ResizeObserver === "function" && els.playerEmbedMount) {
+    const observer = new ResizeObserver(() => schedulePlayerSync());
+    observer.observe(els.playerEmbedMount);
+  }
 
   syncQueueLayout();
   renderQueue();

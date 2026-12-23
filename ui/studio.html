@@ -72,25 +72,35 @@
                role="region"
                tabindex="-1"
                aria-label="Emplacement réservé au lecteur officiel">
-            <div class="player-editorial">
-              <p id="player-slot-eyebrow" class="player-eyebrow" hidden>Titre sélectionné</p>
-              <p id="player-slot-title" class="player-title">On écoute quoi&#8239;?</p>
-              <p id="player-slot-channel" class="player-channel">Connectez-vous pour rechercher un titre ou ouvrir vos playlists.</p>
-            </div>
-            <div class="player-footer">
-              <p id="player-meta-note" class="player-note">
-                <span class="label-desktop">Commandes dans la fenêtre du lecteur</span>
-                <span class="label-compact">Commandes dans le lecteur séparé</span>
-              </p>
-              <button id="player-close"
-                      class="btn-stage"
-                      type="button"
-                      aria-label="Fermer le lecteur"
-                      disabled
-                      hidden>
-                <span class="label-desktop">Fermer le lecteur</span>
-                <span class="label-compact">Fermer</span>
-              </button>
+            <div class="player-stage-grid">
+              <div class="player-info-col">
+                <div class="player-editorial">
+                  <div class="player-identity-row">
+                    <span id="player-slot-thumb" class="player-thumb" hidden aria-hidden="true"></span>
+                    <div class="player-editorial-text">
+                      <p id="player-slot-eyebrow" class="player-eyebrow" hidden>Titre sélectionné</p>
+                      <p id="player-slot-title" class="player-title">On écoute quoi&#8239;?</p>
+                      <p id="player-slot-channel" class="player-channel">Connectez-vous pour rechercher un titre ou ouvrir vos playlists.</p>
+                    </div>
+                  </div>
+                </div>
+                <div class="player-footer">
+                  <p id="player-meta-note" class="player-note">
+                    <span class="label-desktop">Lecteur officiel intégré</span>
+                    <span class="label-compact">Lecteur intégré</span>
+                  </p>
+                  <button id="player-close"
+                          class="btn-stage"
+                          type="button"
+                          aria-label="Fermer le lecteur"
+                          disabled
+                          hidden>
+                    <span class="label-desktop">Fermer le lecteur</span>
+                    <span class="label-compact">Fermer</span>
+                  </button>
+                </div>
+              </div>
+              <div id="player-embed-mount" class="player-embed-mount" aria-hidden="true"></div>
             </div>
           </div>
         </section>

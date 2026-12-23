@@ -2,6 +2,33 @@ use url::Url;
 
 const YOUTUBE: &str = "https://www.youtube.com";
 
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PlayerBounds {
+    pub x: f64,
+    pub y: f64,
+    pub width: f64,
+    pub height: f64,
+}
+
+impl PlayerBounds {
+    pub fn validated(x: f64, y: f64, width: f64, height: f64) -> Option<Self> {
+        let valid = x.is_finite()
+            && y.is_finite()
+            && width.is_finite()
+            && height.is_finite()
+            && (0.0..=8192.0).contains(&x)
+            && (0.0..=8192.0).contains(&y)
+            && (200.0..=8192.0).contains(&width)
+            && (150.0..=8192.0).contains(&height);
+        valid.then_some(Self {
+            x,
+            y,
+            width,
+            height,
+        })
+    }
+}
+
 pub fn valid_id(id: &str) -> bool {
     id.len() == 11
         && id
@@ -85,6 +112,7 @@ pub fn open_studio_player(
     app: &tauri::AppHandle,
     owner: &tauri::WebviewWindow,
     destination: Url,
+    bounds: Option<PlayerBounds>,
 ) -> tauri::Result<()> {
     use tauri::webview::{PermissionKind, PermissionResponse};
     use tauri::{Manager, WebviewUrl, WebviewWindowBuilder};
@@ -97,14 +125,19 @@ pub fn open_studio_player(
         .path()
         .app_local_data_dir()?
         .join("studio-player-webview");
+    let initial_w = bounds.map_or(426.0, |b| b.width);
+    let initial_h = bounds.map_or(240.0, |b| b.height);
     let player = WebviewWindowBuilder::new(
         app,
         STUDIO_PLAYER_LABEL,
         WebviewUrl::External("about:blank".parse().expect("fixed URL")),
     )
     .title("RMusic — Lecteur officiel")
-    .inner_size(640.0, 360.0)
-    .min_inner_size(480.0, 270.0)
+    .decorations(bounds.is_none())
+    .skip_taskbar(bounds.is_some())
+    .shadow(bounds.is_none())
+    .inner_size(initial_w, initial_h)
+    .min_inner_size(200.0, 150.0)
     .visible(false)
     .data_directory(profile)
     .incognito(true)
@@ -118,7 +151,23 @@ pub fn open_studio_player(
         _ => PermissionResponse::Deny,
     })
     .build()?;
+    if let Some(dock_bounds) = bounds {
+        crate::platform::dock_player_window(&player, owner, dock_bounds);
+    }
     crate::platform::install_player_for_host(&player, owner, destination, &package_name)
+}
+
+#[cfg(windows)]
+pub fn reposition_studio_player(
+    app: &tauri::AppHandle,
+    owner: &tauri::WebviewWindow,
+    bounds: PlayerBounds,
+) -> bool {
+    use tauri::Manager;
+    let Some(player) = app.get_webview_window(STUDIO_PLAYER_LABEL) else {
+        return false;
+    };
+    crate::platform::reposition_player_window(&player, owner, bounds)
 }
 
 #[cfg(not(windows))]
@@ -126,10 +175,20 @@ pub fn open_studio_player(
     _app: &tauri::AppHandle,
     _owner: &tauri::WebviewWindow,
     _destination: Url,
+    _bounds: Option<PlayerBounds>,
 ) -> tauri::Result<()> {
     Err(tauri::Error::Io(std::io::Error::other(
         "player identity not yet qualified on this OS",
     )))
+}
+
+#[cfg(not(windows))]
+pub fn reposition_studio_player(
+    _app: &tauri::AppHandle,
+    _owner: &tauri::WebviewWindow,
+    _bounds: PlayerBounds,
+) -> bool {
+    false
 }
 
 #[cfg(all(windows, feature = "player-bench"))]

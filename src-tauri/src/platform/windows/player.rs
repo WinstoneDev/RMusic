@@ -27,12 +27,16 @@ use webview2_com::{
 use windows::{
     core::{Error, Interface, BOOL, HSTRING, PCWSTR, PWSTR},
     Win32::{
-        Foundation::{HWND, LPARAM, LRESULT, WPARAM},
+        Foundation::{HWND, LPARAM, LRESULT, RECT, WPARAM},
         UI::{
             Shell::{DefSubclassProc, RemoveWindowSubclass, SetWindowSubclass, ShellExecuteW},
             WindowsAndMessaging::{
-                SC_MINIMIZE, SIZE_MINIMIZED, SW_SHOWNORMAL, WM_CLOSE, WM_NCDESTROY, WM_SHOWWINDOW,
-                WM_SIZE, WM_SYSCOMMAND,
+                GetClientRect, GetWindowLongPtrW, SetParent, SetWindowLongPtrW, SetWindowPos,
+                ShowWindow, GWL_EXSTYLE, GWL_STYLE, SC_MINIMIZE, SIZE_MINIMIZED, SWP_FRAMECHANGED,
+                SWP_NOACTIVATE, SWP_NOZORDER, SW_SHOWNA, SW_SHOWNORMAL, WM_CLOSE, WM_NCDESTROY,
+                WM_SHOWWINDOW, WM_SIZE, WM_SYSCOMMAND, WS_CAPTION, WS_CHILD, WS_CLIPCHILDREN,
+                WS_CLIPSIBLINGS, WS_EX_APPWINDOW, WS_EX_WINDOWEDGE, WS_MAXIMIZEBOX, WS_MINIMIZEBOX,
+                WS_POPUP, WS_SYSMENU, WS_THICKFRAME,
             },
         },
     },
@@ -45,13 +49,93 @@ const REFUSED: &str = "RMusic — Identification du lecteur non vérifiée";
 #[cfg(test)]
 mod tests;
 
-#[cfg(feature = "player-bench")]
+#[cfg(any(test, feature = "player-bench"))]
 pub(crate) fn install_player(
     player: &WebviewWindow,
     form: &WebviewWindow,
     destination: Url,
 ) -> tauri::Result<()> {
     install_player_for_host(player, form, destination, crate::IDENTITY_BENCH_NAME)
+}
+
+pub(crate) fn dock_player_window(
+    player: &WebviewWindow,
+    owner: &WebviewWindow,
+    bounds: crate::player::PlayerBounds,
+) -> bool {
+    let (Ok(player_hwnd), Ok(owner_hwnd)) = (player.hwnd(), owner.hwnd()) else {
+        return false;
+    };
+    let scale = owner.scale_factor().unwrap_or(1.0);
+    // SAFETY: both HWNDs belong to live Tauri windows in this process.
+    // Reparenting converts the isolated player window into a true WS_CHILD
+    // docked inside the Studio window so it moves and minimizes with it.
+    unsafe {
+        let owner_style = GetWindowLongPtrW(owner_hwnd, GWL_STYLE);
+        let _ = SetWindowLongPtrW(
+            owner_hwnd,
+            GWL_STYLE,
+            owner_style | WS_CLIPCHILDREN.0 as isize,
+        );
+        let style = GetWindowLongPtrW(player_hwnd, GWL_STYLE);
+        let remove = WS_POPUP.0
+            | WS_CAPTION.0
+            | WS_THICKFRAME.0
+            | WS_SYSMENU.0
+            | WS_MINIMIZEBOX.0
+            | WS_MAXIMIZEBOX.0;
+        let new_style = (style & !(remove as isize))
+            | (WS_CHILD.0 | WS_CLIPSIBLINGS.0 | WS_CLIPCHILDREN.0) as isize;
+        let _ = SetWindowLongPtrW(player_hwnd, GWL_STYLE, new_style);
+        let ex_style = GetWindowLongPtrW(player_hwnd, GWL_EXSTYLE);
+        let new_ex_style = ex_style & !((WS_EX_APPWINDOW.0 | WS_EX_WINDOWEDGE.0) as isize);
+        let _ = SetWindowLongPtrW(player_hwnd, GWL_EXSTYLE, new_ex_style);
+        let _ = SetParent(player_hwnd, Some(owner_hwnd));
+    }
+    apply_clamped_bounds(player_hwnd, owner_hwnd, bounds, scale, SWP_FRAMECHANGED)
+}
+
+pub(crate) fn reposition_player_window(
+    player: &WebviewWindow,
+    owner: &WebviewWindow,
+    bounds: crate::player::PlayerBounds,
+) -> bool {
+    let (Ok(player_hwnd), Ok(owner_hwnd)) = (player.hwnd(), owner.hwnd()) else {
+        return false;
+    };
+    let scale = owner.scale_factor().unwrap_or(1.0);
+    apply_clamped_bounds(
+        player_hwnd,
+        owner_hwnd,
+        bounds,
+        scale,
+        SWP_NOZORDER | SWP_NOACTIVATE,
+    )
+}
+
+fn apply_clamped_bounds(
+    player_hwnd: HWND,
+    owner_hwnd: HWND,
+    bounds: crate::player::PlayerBounds,
+    scale: f64,
+    flags: windows::Win32::UI::WindowsAndMessaging::SET_WINDOW_POS_FLAGS,
+) -> bool {
+    let mut client = RECT::default();
+    // SAFETY: owner_hwnd is a live window owned by this process.
+    let ok = unsafe { GetClientRect(owner_hwnd, &mut client) }.is_ok();
+    if !ok {
+        return false;
+    }
+    let client_w = (client.right - client.left).max(0);
+    let client_h = (client.bottom - client.top).max(0);
+    let x = (bounds.x * scale).round().clamp(0.0, client_w as f64) as i32;
+    let y = (bounds.y * scale).round().clamp(0.0, client_h as f64) as i32;
+    let max_w = (client_w - x).max(1);
+    let max_h = (client_h - y).max(1);
+    let w = (bounds.width * scale).round().clamp(1.0, max_w as f64) as i32;
+    let h = (bounds.height * scale).round().clamp(1.0, max_h as f64) as i32;
+    // SAFETY: player_hwnd is a live child window reparented to owner_hwnd.
+    unsafe { SetWindowPos(player_hwnd, None, x, y, w, h, flags).is_ok() }
 }
 
 pub(crate) fn install_player_for_host(
@@ -189,8 +273,14 @@ unsafe fn register(
             }
             if verified {
                 let _ = player.set_title(VERIFIED);
-                let _ = player.show();
-                let _ = player.set_focus();
+                if let Ok(hwnd) = player.hwnd() {
+                    // SAFETY: hwnd is a live player window on this UI thread.
+                    unsafe {
+                        let _ = ShowWindow(hwnd, SW_SHOWNA);
+                    }
+                } else {
+                    let _ = player.show();
+                }
             } else {
                 let app = player.app_handle().clone();
                 let (player, form) = (player.clone(), form.clone());

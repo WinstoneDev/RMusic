@@ -70,12 +70,14 @@ pub struct TrackItem {
     pub title: String,
     pub channel: String,
     pub availability: TrackAvailability,
+    pub thumbnail_url: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PlaylistItem {
     pub playlist_ref: String,
     pub title: String,
+    pub thumbnail_url: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -277,9 +279,12 @@ impl YoutubeClient {
                 let video_id = item["id"]["videoId"]
                     .as_str()
                     .filter(|id| valid_resource_id(id));
-                let title = truncate_chars(item["snippet"]["title"].as_str().unwrap_or_default());
-                let channel =
-                    truncate_chars(item["snippet"]["channelTitle"].as_str().unwrap_or_default());
+                let title =
+                    clean_snippet_text(item["snippet"]["title"].as_str().unwrap_or_default());
+                let channel = clean_snippet_text(
+                    item["snippet"]["channelTitle"].as_str().unwrap_or_default(),
+                );
+                let thumbnail_url = extract_thumbnail(&item["snippet"]);
                 let (track_ref, availability) = match video_id {
                     Some(id) => (
                         self.mint_track_ref(generation, id),
@@ -295,6 +300,7 @@ impl YoutubeClient {
                     title,
                     channel,
                     availability,
+                    thumbnail_url,
                 }
             })
             .collect();
@@ -337,10 +343,13 @@ impl YoutubeClient {
             .iter()
             .filter_map(|item| {
                 let id = item["id"].as_str().filter(|id| valid_resource_id(id))?;
-                let title = truncate_chars(item["snippet"]["title"].as_str().unwrap_or_default());
+                let title =
+                    clean_snippet_text(item["snippet"]["title"].as_str().unwrap_or_default());
+                let thumbnail_url = extract_thumbnail(&item["snippet"]);
                 Some(PlaylistItem {
                     playlist_ref: self.mint_playlist_ref(generation, id),
                     title,
+                    thumbnail_url,
                 })
             })
             .collect();
@@ -401,12 +410,17 @@ impl YoutubeClient {
                 let unavailable = raw_title == "Deleted video"
                     || raw_title == "Private video"
                     || video_id.is_none();
-                let title = truncate_chars(raw_title);
-                let channel = truncate_chars(
+                let title = clean_snippet_text(raw_title);
+                let channel = clean_snippet_text(
                     item["snippet"]["videoOwnerChannelTitle"]
                         .as_str()
                         .unwrap_or_default(),
                 );
+                let thumbnail_url = if unavailable {
+                    None
+                } else {
+                    extract_thumbnail(&item["snippet"])
+                };
                 let (track_ref, availability) = if unavailable {
                     (
                         self.mint_unavailable_ref(generation),
@@ -423,6 +437,7 @@ impl YoutubeClient {
                     title,
                     channel,
                     availability,
+                    thumbnail_url,
                 }
             })
             .collect();
@@ -588,6 +603,88 @@ fn valid_opaque_ref(reference: &str) -> bool {
         && reference.bytes().all(|byte| byte.is_ascii_graphic())
 }
 
+fn extract_thumbnail(snippet: &Value) -> Option<String> {
+    let thumbs = &snippet["thumbnails"];
+    for key in ["medium", "high", "default"] {
+        if let Some(raw) = thumbs[key]["url"].as_str() {
+            if let Ok(url) = Url::parse(raw) {
+                if crate::https::is_allowed_thumbnail_url(&url) {
+                    return Some(url.to_string());
+                }
+            }
+        }
+    }
+    None
+}
+
+fn clean_snippet_text(text: &str) -> String {
+    truncate_chars(&decode_html_entities(text))
+}
+
+/// Decodes common HTML character entities returned by YouTube Data API v3 snippets
+/// (e.g. `&quot;`, `&#39;`, `&amp;`).
+pub fn decode_html_entities(input: &str) -> String {
+    if !input.contains('&') {
+        return input.to_owned();
+    }
+    let mut out = String::with_capacity(input.len());
+    let mut rest = input;
+    while let Some(amp) = rest.find('&') {
+        out.push_str(&rest[..amp]);
+        let after_amp = &rest[amp + 1..];
+        let Some(semi) = after_amp.find(';') else {
+            out.push_str(&rest[amp..]);
+            return out;
+        };
+        if semi > 10 {
+            out.push('&');
+            rest = after_amp;
+            continue;
+        }
+        let entity = &after_amp[..semi];
+        let decoded = match entity {
+            "amp" => Some('&'),
+            "quot" => Some('"'),
+            "apos" => Some('\''),
+            "lt" => Some('<'),
+            "gt" => Some('>'),
+            "nbsp" => Some(' '),
+            _ if entity.starts_with("#x") || entity.starts_with("#X") => {
+                u32::from_str_radix(&entity[2..], 16)
+                    .ok()
+                    .and_then(char::from_u32)
+            }
+            _ if entity.starts_with('#') => {
+                entity[1..].parse::<u32>().ok().and_then(char::from_u32)
+            }
+            _ => None,
+        };
+        if let Some(ch) = decoded {
+            out.push(ch);
+            rest = &after_amp[semi + 1..];
+        } else {
+            out.push('&');
+            rest = after_amp;
+        }
+    }
+    out.push_str(rest);
+    out
+}
+
 fn truncate_chars(text: &str) -> String {
     text.chars().take(MAX_TEXT_CHARS).collect()
+}
+
+#[cfg(test)]
+#[test]
+fn decodes_youtube_html_entities() {
+    assert_eq!(
+        decode_html_entities("Sufjan Stevens &quot;Futile Devices&quot; &#39;Live&#39; &amp; More"),
+        "Sufjan Stevens \"Futile Devices\" 'Live' & More"
+    );
+    assert_eq!(
+        decode_html_entities("A &lt;B&gt; &#x27;C&#x27;"),
+        "A <B> 'C'"
+    );
+    assert_eq!(decode_html_entities("Plain & unknown"), "Plain & unknown");
 }

@@ -176,12 +176,22 @@ export function createPlaylistsController(client, queue, onChange = () => {}) {
     let added = 0;
     let unavailableCount = 0;
     for (const track of state.tracks) {
-      queue.add({
-        trackRef: track.trackRef,
-        title: track.title,
-        channel: track.channel,
-        availability: track.availability === "unavailable" ? "unavailable" : "candidate",
-      });
+      queue.add(
+        track.thumbnail
+          ? {
+              trackRef: track.trackRef,
+              title: track.title,
+              channel: track.channel,
+              availability: track.availability === "unavailable" ? "unavailable" : "candidate",
+              thumbnail: track.thumbnail,
+            }
+          : {
+              trackRef: track.trackRef,
+              title: track.title,
+              channel: track.channel,
+              availability: track.availability === "unavailable" ? "unavailable" : "candidate",
+            }
+      );
       added += 1;
       if (track.availability === "unavailable") {
         unavailableCount += 1;

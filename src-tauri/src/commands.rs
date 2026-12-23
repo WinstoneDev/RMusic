@@ -4,11 +4,13 @@ use crate::{
         YoutubeClient, MAX_QUERY_CHARS, MAX_REF_CHARS,
     },
     auth::{AccessToken, AuthError, SessionStore},
-    https::YoutubeHttpsTransport,
+    https::{ThumbnailFetcher, YoutubeHttpsTransport},
     oauth::{self, DesktopCredentials},
+    player::PlayerBounds,
 };
 use serde::{Deserialize, Serialize};
 use std::{
+    collections::HashMap,
     sync::{
         atomic::{AtomicBool, Ordering},
         Arc, Mutex, MutexGuard,
@@ -18,6 +20,7 @@ use std::{
 
 pub const STUDIO_WINDOW_LABEL: &str = "studio";
 pub const DEFAULT_PAGE_SIZE: u8 = 25;
+const MAX_THUMBNAIL_CACHE: usize = 250;
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct StatusResponse {
@@ -31,6 +34,8 @@ pub struct TrackDto {
     pub title: String,
     pub channel: String,
     pub availability: &'static str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub thumbnail: Option<String>,
 }
 
 impl From<TrackItem> for TrackDto {
@@ -43,6 +48,7 @@ impl From<TrackItem> for TrackDto {
                 TrackAvailability::Candidate => "candidate",
                 TrackAvailability::Unavailable => "unavailable",
             },
+            thumbnail: None,
         }
     }
 }
@@ -52,6 +58,8 @@ impl From<TrackItem> for TrackDto {
 pub struct PlaylistDto {
     pub playlist_ref: String,
     pub title: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub thumbnail: Option<String>,
 }
 
 impl From<PlaylistItem> for PlaylistDto {
@@ -59,6 +67,7 @@ impl From<PlaylistItem> for PlaylistDto {
         Self {
             playlist_ref: item.playlist_ref,
             title: item.title,
+            thumbnail: None,
         }
     }
 }
@@ -105,10 +114,27 @@ pub struct TracksInput {
     pub cursor: Option<String>,
 }
 
+#[derive(Clone, Copy, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct BoundsInput {
+    pub x: f64,
+    pub y: f64,
+    pub width: f64,
+    pub height: f64,
+}
+
+impl BoundsInput {
+    pub fn validated(self) -> Option<PlayerBounds> {
+        PlayerBounds::validated(self.x, self.y, self.width, self.height)
+    }
+}
+
 #[derive(Clone, Debug, Deserialize)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 pub struct SelectInput {
     pub track_ref: String,
+    #[serde(default)]
+    pub bounds: Option<BoundsInput>,
 }
 
 /// Validates that an IPC call comes exclusively from the main frame of the
@@ -140,6 +166,7 @@ pub struct StudioState {
 struct StudioData {
     session: SessionStore,
     client: YoutubeClient,
+    thumb_cache: HashMap<String, String>,
     pending: Option<Arc<AtomicBool>>,
     player_open: bool,
     closed: bool,
@@ -152,6 +179,7 @@ impl StudioData {
         }
         self.session.clear();
         self.client.purge();
+        self.thumb_cache.clear();
         self.player_open = false;
     }
 
@@ -350,6 +378,52 @@ impl StudioState {
         result.map_err(ApiError::as_code)
     }
 
+    fn fetch_and_cache_thumbnails(
+        &self,
+        generation: u64,
+        urls: Vec<Option<String>>,
+    ) -> Vec<Option<String>> {
+        let mut results: Vec<Option<String>> = vec![None; urls.len()];
+        let mut missing = Vec::new();
+        {
+            let Ok(data) = self.lock() else {
+                return results;
+            };
+            for (idx, maybe_url) in urls.iter().enumerate() {
+                if let Some(url) = maybe_url {
+                    if let Some(cached) = data.thumb_cache.get(url) {
+                        results[idx] = Some(cached.clone());
+                    } else if !missing.contains(url) {
+                        missing.push(url.clone());
+                    }
+                }
+            }
+        }
+        if !missing.is_empty() {
+            if let Some(fetcher) = ThumbnailFetcher::new() {
+                let fetched = fetcher.fetch_batch(&missing);
+                if let Ok(mut data) = self.lock() {
+                    if data.validate_generation(generation, Instant::now()).is_ok() {
+                        for (url, data_url) in fetched {
+                            if data.thumb_cache.len() >= MAX_THUMBNAIL_CACHE {
+                                data.thumb_cache.clear();
+                            }
+                            data.thumb_cache.insert(url, data_url);
+                        }
+                        for (idx, maybe_url) in urls.iter().enumerate() {
+                            if results[idx].is_none() {
+                                if let Some(url) = maybe_url {
+                                    results[idx] = data.thumb_cache.get(url).cloned();
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        results
+    }
+
     pub fn search<T: HttpTransport>(
         &self,
         transport: &T,
@@ -359,6 +433,30 @@ impl StudioState {
         self.search_at_generation(transport, input, now, self.generation(now)?)
     }
 
+    fn search_raw_at_generation<T: HttpTransport>(
+        &self,
+        transport: &T,
+        input: SearchInput,
+        now: Instant,
+        generation: u64,
+    ) -> Result<Page<TrackItem>, &'static str> {
+        let query = input.query.trim();
+        if query.is_empty() || query.chars().count() > MAX_QUERY_CHARS {
+            return Err(ApiError::Invalid.as_code());
+        }
+        validate_optional_ref(input.cursor.as_deref())?;
+        self.catalog(generation, now, |client, session, now| {
+            client.search(
+                session,
+                transport,
+                query,
+                input.cursor.as_deref(),
+                DEFAULT_PAGE_SIZE,
+                now,
+            )
+        })
+    }
+
     fn search_at_generation<T: HttpTransport>(
         &self,
         transport: &T,
@@ -366,23 +464,8 @@ impl StudioState {
         now: Instant,
         generation: u64,
     ) -> Result<PageDto<TrackDto>, &'static str> {
-        let query = input.query.trim();
-        if query.is_empty() || query.chars().count() > MAX_QUERY_CHARS {
-            return Err(ApiError::Invalid.as_code());
-        }
-        validate_optional_ref(input.cursor.as_deref())?;
-        self.catalog(generation, now, |client, session, now| {
-            client
-                .search(
-                    session,
-                    transport,
-                    query,
-                    input.cursor.as_deref(),
-                    DEFAULT_PAGE_SIZE,
-                    now,
-                )
-                .map(PageDto::from)
-        })
+        self.search_raw_at_generation(transport, input, now, generation)
+            .map(PageDto::from)
     }
 
     pub fn playlists<T: HttpTransport>(
@@ -394,6 +477,25 @@ impl StudioState {
         self.playlists_at_generation(transport, input, now, self.generation(now)?)
     }
 
+    fn playlists_raw_at_generation<T: HttpTransport>(
+        &self,
+        transport: &T,
+        input: PlaylistsInput,
+        now: Instant,
+        generation: u64,
+    ) -> Result<Page<PlaylistItem>, &'static str> {
+        validate_optional_ref(input.cursor.as_deref())?;
+        self.catalog(generation, now, |client, session, now| {
+            client.playlists(
+                session,
+                transport,
+                input.cursor.as_deref(),
+                DEFAULT_PAGE_SIZE,
+                now,
+            )
+        })
+    }
+
     fn playlists_at_generation<T: HttpTransport>(
         &self,
         transport: &T,
@@ -401,18 +503,8 @@ impl StudioState {
         now: Instant,
         generation: u64,
     ) -> Result<PageDto<PlaylistDto>, &'static str> {
-        validate_optional_ref(input.cursor.as_deref())?;
-        self.catalog(generation, now, |client, session, now| {
-            client
-                .playlists(
-                    session,
-                    transport,
-                    input.cursor.as_deref(),
-                    DEFAULT_PAGE_SIZE,
-                    now,
-                )
-                .map(PageDto::from)
-        })
+        self.playlists_raw_at_generation(transport, input, now, generation)
+            .map(PageDto::from)
     }
 
     pub fn tracks<T: HttpTransport>(
@@ -424,6 +516,27 @@ impl StudioState {
         self.tracks_at_generation(transport, input, now, self.generation(now)?)
     }
 
+    fn tracks_raw_at_generation<T: HttpTransport>(
+        &self,
+        transport: &T,
+        input: TracksInput,
+        now: Instant,
+        generation: u64,
+    ) -> Result<Page<TrackItem>, &'static str> {
+        validate_ref(&input.playlist_ref)?;
+        validate_optional_ref(input.cursor.as_deref())?;
+        self.catalog(generation, now, |client, session, now| {
+            client.playlist_tracks(
+                session,
+                transport,
+                &input.playlist_ref,
+                input.cursor.as_deref(),
+                DEFAULT_PAGE_SIZE,
+                now,
+            )
+        })
+    }
+
     fn tracks_at_generation<T: HttpTransport>(
         &self,
         transport: &T,
@@ -431,20 +544,8 @@ impl StudioState {
         now: Instant,
         generation: u64,
     ) -> Result<PageDto<TrackDto>, &'static str> {
-        validate_ref(&input.playlist_ref)?;
-        validate_optional_ref(input.cursor.as_deref())?;
-        self.catalog(generation, now, |client, session, now| {
-            client
-                .playlist_tracks(
-                    session,
-                    transport,
-                    &input.playlist_ref,
-                    input.cursor.as_deref(),
-                    DEFAULT_PAGE_SIZE,
-                    now,
-                )
-                .map(PageDto::from)
-        })
+        self.tracks_raw_at_generation(transport, input, now, generation)
+            .map(PageDto::from)
     }
 
     pub fn select(&self, input: SelectInput, now: Instant) -> Result<StatusResponse, &'static str> {
@@ -570,7 +671,24 @@ pub async fn search(
     let generation = state.generation(Instant::now())?;
     tauri::async_runtime::spawn_blocking(move || {
         let transport = YoutubeHttpsTransport::new().map_err(ApiError::as_code)?;
-        state.search_at_generation(&transport, input, Instant::now(), generation)
+        let page = state.search_raw_at_generation(&transport, input, Instant::now(), generation)?;
+        let urls: Vec<Option<String>> =
+            page.items.iter().map(|i| i.thumbnail_url.clone()).collect();
+        let thumbs = state.fetch_and_cache_thumbnails(generation, urls);
+        let items = page
+            .items
+            .into_iter()
+            .zip(thumbs)
+            .map(|(item, thumbnail)| {
+                let mut dto = TrackDto::from(item);
+                dto.thumbnail = thumbnail;
+                dto
+            })
+            .collect();
+        Ok(PageDto {
+            items,
+            next: page.next,
+        })
     })
     .await
     .map_err(|_| ApiError::Internal.as_code())?
@@ -588,7 +706,25 @@ pub async fn playlists(
     let generation = state.generation(Instant::now())?;
     tauri::async_runtime::spawn_blocking(move || {
         let transport = YoutubeHttpsTransport::new().map_err(ApiError::as_code)?;
-        state.playlists_at_generation(&transport, input, Instant::now(), generation)
+        let page =
+            state.playlists_raw_at_generation(&transport, input, Instant::now(), generation)?;
+        let urls: Vec<Option<String>> =
+            page.items.iter().map(|i| i.thumbnail_url.clone()).collect();
+        let thumbs = state.fetch_and_cache_thumbnails(generation, urls);
+        let items = page
+            .items
+            .into_iter()
+            .zip(thumbs)
+            .map(|(item, thumbnail)| {
+                let mut dto = PlaylistDto::from(item);
+                dto.thumbnail = thumbnail;
+                dto
+            })
+            .collect();
+        Ok(PageDto {
+            items,
+            next: page.next,
+        })
     })
     .await
     .map_err(|_| ApiError::Internal.as_code())?
@@ -606,7 +742,24 @@ pub async fn tracks(
     let generation = state.generation(Instant::now())?;
     tauri::async_runtime::spawn_blocking(move || {
         let transport = YoutubeHttpsTransport::new().map_err(ApiError::as_code)?;
-        state.tracks_at_generation(&transport, input, Instant::now(), generation)
+        let page = state.tracks_raw_at_generation(&transport, input, Instant::now(), generation)?;
+        let urls: Vec<Option<String>> =
+            page.items.iter().map(|i| i.thumbnail_url.clone()).collect();
+        let thumbs = state.fetch_and_cache_thumbnails(generation, urls);
+        let items = page
+            .items
+            .into_iter()
+            .zip(thumbs)
+            .map(|(item, thumbnail)| {
+                let mut dto = TrackDto::from(item);
+                dto.thumbnail = thumbnail;
+                dto
+            })
+            .collect();
+        Ok(PageDto {
+            items,
+            next: page.next,
+        })
     })
     .await
     .map_err(|_| ApiError::Internal.as_code())?
@@ -623,13 +776,17 @@ pub async fn select(
 
     validate_tauri_caller(&webview, &request)?;
     let input: SelectInput = parse_request_body(&request)?;
+    let bounds = match input.bounds {
+        Some(raw) => Some(raw.validated().ok_or_else(|| ApiError::Invalid.as_code())?),
+        None => None,
+    };
     let state = state.inner().clone();
     let _player_guard = state.lock_player()?;
     let (generation, destination) = state.resolve_track_destination(input, Instant::now())?;
     let studio = app
         .get_webview_window(STUDIO_WINDOW_LABEL)
         .ok_or_else(|| ApiError::Invalid.as_code())?;
-    if crate::player::open_studio_player(&app, &studio, destination).is_err() {
+    if crate::player::open_studio_player(&app, &studio, destination, bounds).is_err() {
         let _ = state.set_player_open(false);
         return Err("player");
     }
@@ -640,6 +797,26 @@ pub async fn select(
     }
     state.set_player_open(true)?;
     Ok(StatusResponse { status: "opened" })
+}
+
+#[tauri::command]
+pub fn resize_player(
+    app: tauri::AppHandle,
+    webview: tauri::Webview,
+    request: tauri::ipc::Request<'_>,
+) -> Result<StatusResponse, &'static str> {
+    use tauri::Manager;
+
+    validate_tauri_caller(&webview, &request)?;
+    let input: BoundsInput = parse_request_body(&request)?;
+    let bounds = input
+        .validated()
+        .ok_or_else(|| ApiError::Invalid.as_code())?;
+    let studio = app
+        .get_webview_window(STUDIO_WINDOW_LABEL)
+        .ok_or_else(|| ApiError::Invalid.as_code())?;
+    let _ = crate::player::reposition_studio_player(&app, &studio, bounds);
+    Ok(StatusResponse { status: "resized" })
 }
 
 #[tauri::command]
@@ -821,7 +998,13 @@ mod tests {
 
         // While playlists request is waiting on the network, selecting a displayed track succeeds.
         assert_eq!(
-            state.select(SelectInput { track_ref }, now),
+            state.select(
+                SelectInput {
+                    track_ref,
+                    bounds: None,
+                },
+                now
+            ),
             Ok(StatusResponse { status: "opened" })
         );
         assert!(state.is_player_open());

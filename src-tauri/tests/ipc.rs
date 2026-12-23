@@ -87,7 +87,8 @@ fn denies_unexpected_fields_and_url_injection() {
         state
             .select(
                 SelectInput {
-                    track_ref: "https://www.youtube.com/watch?v=abc12345678".to_owned()
+                    track_ref: "https://www.youtube.com/watch?v=abc12345678".to_owned(),
+                    bounds: None,
                 },
                 now
             )
@@ -159,6 +160,7 @@ fn exercises_all_seven_commands_without_leaking_token_and_invalidates_after_disc
         .select(
             SelectInput {
                 track_ref: track_ref.clone(),
+                bounds: None,
             },
             now,
         )
@@ -175,7 +177,15 @@ fn exercises_all_seven_commands_without_leaking_token_and_invalidates_after_disc
 
     // Stale ref and API calls must fail after disconnect.
     assert_eq!(
-        state.select(SelectInput { track_ref }, now).unwrap_err(),
+        state
+            .select(
+                SelectInput {
+                    track_ref,
+                    bounds: None,
+                },
+                now,
+            )
+            .unwrap_err(),
         "signed_out"
     );
     assert_eq!(
