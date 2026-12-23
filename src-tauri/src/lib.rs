@@ -6,6 +6,7 @@ pub mod https;
 pub mod local_commands;
 pub mod local_library;
 pub mod lyrics;
+pub mod metadata;
 pub mod navigation;
 mod oauth;
 mod platform;
