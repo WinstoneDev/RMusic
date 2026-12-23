@@ -1,0 +1,136 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy"
+        content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'self';">
+  <title>RMusic — Studio</title>
+  <link rel="stylesheet" href="./styles.css">
+  <script src="./app.js" defer></script>
+</head>
+<body>
+  <a class="skip-link" href="#player-slot">Aller à la zone lecteur</a>
+  <a class="skip-link" href="#catalog-panel">Aller aux résultats</a>
+  <a class="skip-link" href="#queue-panel">Aller à la file de séance</a>
+
+  <div class="app-shell">
+    <header class="topbar" role="banner">
+      <div class="brand">
+        <svg class="brand-mark" viewBox="0 0 32 32" width="28" height="28" aria-hidden="true" focusable="false">
+          <rect x="2" y="2" width="28" height="28" rx="8" class="brand-bg"></rect>
+          <rect x="8" y="13" width="3" height="10" rx="1.5" class="brand-bar"></rect>
+          <rect x="14.5" y="8" width="3" height="16" rx="1.5" class="brand-bar-accent"></rect>
+          <rect x="21" y="11" width="3" height="12" rx="1.5" class="brand-bar"></rect>
+        </svg>
+        <span class="brand-name">RMusic</span>
+      </div>
+
+      <form id="search-form" class="search-form" role="search" aria-label="Recherche musicale" autocomplete="off" novalidate>
+        <label class="sr-only" for="search-input">Rechercher un morceau ou un artiste</label>
+        <input id="search-input"
+               class="search-input"
+               name="query"
+               type="search"
+               maxlength="200"
+               placeholder="Rechercher un morceau ou un artiste…"
+               spellcheck="false"
+               aria-describedby="search-hint">
+        <button id="search-submit" class="btn btn-primary" type="submit">Rechercher</button>
+        <span id="search-hint" class="sr-only">Soumission manuelle uniquement, aucun appel pendant la frappe.</span>
+      </form>
+
+      <div class="account-controls">
+        <span id="account-badge" class="status-pill" data-connected="false">Déconnecté</span>
+        <button id="account-toggle" class="btn btn-secondary" type="button" aria-pressed="false">
+          Se connecter
+        </button>
+      </div>
+    </header>
+
+    <div class="toolbar" role="region" aria-label="État de démonstration et disposition">
+      <div class="state-switcher" role="group" aria-label="État d’interface simulé">
+        <span class="toolbar-label">État simulé :</span>
+        <button class="btn-chip" type="button" data-state-btn="normal" aria-pressed="true">Normal</button>
+        <button class="btn-chip" type="button" data-state-btn="empty" aria-pressed="false">Vide</button>
+        <button class="btn-chip" type="button" data-state-btn="error" aria-pressed="false">Erreur</button>
+      </div>
+
+      <p id="live-status" class="toolbar-status" role="status" aria-live="polite">
+        Interface de démonstration avec données fictives locales.
+      </p>
+
+      <button id="queue-toggle"
+              class="btn btn-ghost"
+              type="button"
+              aria-expanded="true"
+              aria-controls="queue-panel">
+        Replier la file
+      </button>
+    </div>
+
+    <main id="studio-main" class="studio-grid" data-queue-collapsed="false">
+      <!-- Colonne gauche : Mes playlists -->
+      <aside id="playlists-panel" class="panel panel-playlists" aria-labelledby="playlists-heading">
+        <div class="panel-header">
+          <h2 id="playlists-heading" class="panel-title">Mes playlists</h2>
+          <span id="playlists-count" class="count-badge">0</span>
+        </div>
+        <div id="playlists-body" class="panel-body"></div>
+      </aside>
+
+      <!-- Colonne centrale : Lecteur officiel réservé + catalogue -->
+      <section class="workspace" aria-label="Espace d’écoute et résultats">
+        <section class="player-section" aria-labelledby="player-heading">
+          <div class="panel-header player-header">
+            <h2 id="player-heading" class="panel-title">Lecteur officiel réservé</h2>
+            <span class="player-spec">Zone ≥ 200×200 (cible 480×270+)</span>
+          </div>
+
+          <div class="player-frame-outer">
+            <div id="player-slot"
+                 class="player-slot"
+                 role="region"
+                 tabindex="-1"
+                 aria-label="Emplacement réservé au lecteur officiel, sans superposition">
+              <div class="player-placeholder">
+                <p id="player-slot-eyebrow" class="player-eyebrow">En attente de sélection</p>
+                <p id="player-slot-title" class="player-title">Aucun titre sélectionné</p>
+                <p id="player-slot-channel" class="player-channel">
+                  Choisissez un titre dans les résultats ou une playlist pour préparer cette zone.
+                </p>
+              </div>
+            </div>
+          </div>
+
+          <div class="player-meta-bar">
+            <p id="player-meta-note" class="player-note">
+              Contrôles et attribution officiels préservés ici, sans superposition.
+            </p>
+            <button id="player-close" class="btn btn-ghost btn-sm" type="button" disabled>
+              Libérer la zone
+            </button>
+          </div>
+        </section>
+
+        <section id="catalog-panel" class="panel panel-catalog" aria-labelledby="catalog-heading" tabindex="-1">
+          <div class="panel-header">
+            <h2 id="catalog-heading" class="panel-title">Résultats simulés</h2>
+            <span id="catalog-count" class="count-badge">0</span>
+          </div>
+          <div id="catalog-body" class="panel-body"></div>
+        </section>
+      </section>
+
+      <!-- Colonne droite : File de séance -->
+      <aside id="queue-panel" class="panel panel-queue" aria-labelledby="queue-heading" tabindex="-1">
+        <div class="panel-header">
+          <h2 id="queue-heading" class="panel-title">File de séance</h2>
+          <span id="queue-count" class="count-badge">0</span>
+        </div>
+        <div id="queue-body" class="panel-body"></div>
+      </aside>
+    </main>
+  </div>
+</body>
+</html>
