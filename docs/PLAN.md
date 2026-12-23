@@ -77,7 +77,10 @@ Feu vert reçu. Prévoir jusqu’à 12 h de travail séquentiel, hors validation
 | [x] T13 · Recette, 4 h | docs/ESSAI.md, S/tests/player.rs | T12 | Rejouer J1 dans le produit, tester annulation, réduction, redimensionnement, session expirée et fermeture. Aucun double son ni privilège distant. | — |
 | [x] T14 · Diffusion, 4 h | README.md, SECURITY.md, docs/confidentialite.md, .github/workflows/ci.yml | T13 | Vérifier exigences Google, révocation, quotas, confidentialité, CI trois OS et binaire sans secret. Suspendre toute publication tant que la revue reste ouverte. | — |
 
+La recette humaine T13 sous Windows reste à exécuter. Son préalable est l’intégration réelle du Studio, en trois branches successives : transport HTTPS, connexion OAuth dans le navigateur système, puis lecteur isolé dans le produit. Le transport est testé hors ligne avant son branchement aux commandes Tauri. Une fois les trois branches intégrées, reprendre la grille T13 dans [ESSAI.md](ESSAI.md).
+
 ### J4 · Portabilité
+
 
 | Tâche et plafond | Fichiers | Dépendances | Acceptation | Parallèle |
 | --- | --- | --- | --- | --- |

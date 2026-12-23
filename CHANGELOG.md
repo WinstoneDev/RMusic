@@ -2,6 +2,8 @@
 
 ## Non publié
 
+- Ajout du transport HTTPS Rust pour les trois lectures YouTube Data API, avec refus des redirections et réponses bornées. Le branchement Studio attend l’intégration OAuth.
+
 - Ajout du banc de lecture Windows T04 avec saisie locale d’une référence publique, interception WebView2 CDP `Fetch` (`Request` + `Response`) garantissant le `Referer` exact et bloquant les redirections `301/302/303/307/308`.
 - Clôture de l’étude de faisabilité J1 (T05, décision D18) : favorable sur Windows, en attente de confirmation finale pour ouvrir J2.
 - Ajout du module OAuth Desktop en mémoire uniquement (`src-tauri/src/auth.rs`, T06) avec PKCE S256, `state` aléatoire, portée `youtube.readonly` stricte et serveur de retour loopback éphémère.

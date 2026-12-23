@@ -216,3 +216,9 @@ Bilan consolidé des bancs de J1 sur Windows 11 Famille build 26300 / WebView2 E
 - Conformité D13/D14 maintenue : aucune clé partagée dans le binaire, portée `youtube.readonly` seule en mémoire Rust (sans stockage ni renouvellement), aucun cookie/jeton du site ou de la WebView, lecteur officiel visible intact.
 
 **Décision proposée :** **J1 favorable — ouverture de J2 (T06/T07) autorisée sous réserve de confirmation finale du responsable.** L’accord OAuth pour T06 est déjà consigné en [D14](#d14).
+
+## Transport HTTPS du Studio
+
+`reqwest` est déjà présent via Tauri. Le transport des lectures D13 utilise son client bloquant avec Rustls, prévu pour un thread de travail. Il impose HTTPS sur l’hôte et les trois chemins de D13, désactive les redirections, les proxys automatiques et les relances, et borne les délais et la taille de réponse. La mise en service dans Studio attend le branchement OAuth et la gestion de l’invalidation des requêtes en vol.
+
+L’exception de licence dans `deny.toml` est limitée à la version verrouillée des données de certificats racines `webpki-root-certs`. Si ces données sont distribuées avec une version de RMusic, joindre le [texte CDLA-Permissive-2.0](https://cdla.dev/permissive-2-0/).
