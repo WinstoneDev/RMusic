@@ -71,9 +71,7 @@ pub fn run() {
                 std::thread::sleep(std::time::Duration::from_millis(900));
                 let handle = app_handle.clone();
                 let _ = app_handle.run_on_main_thread(move || {
-                    handle
-                        .state::<ytm_session::YtmSession>()
-                        .prewarm(&handle);
+                    handle.state::<ytm_session::YtmSession>().prewarm(&handle);
                 });
             });
             Ok(())

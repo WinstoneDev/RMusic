@@ -36,6 +36,7 @@ docs/PLAN.md (architecture, tâches), docs/DECISIONS.md (choix et raisons). Lis-
 - Une tâche = une branche = une petite PR, avec ses tests.
 - Code spécifique à un OS isolé dans src-tauri/src/platform/.
 - Avant de dire « terminé » : cargo fmt --check, cargo clippy --all-targets -- -D warnings, cargo test. Montre la sortie.
+- Toute fonctionnalité de lecture doit être testée depuis l'action utilisateur réelle jusqu'à l'état confirmé du lecteur. Une commande envoyée avec succès ne constitue pas une preuve de lecture.
 - Si une information manque ou qu'une API est incertaine, vérifie la documentation ; n'invente pas.
 
 ## Sous-agents
