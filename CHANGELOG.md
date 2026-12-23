@@ -2,6 +2,12 @@
 
 ## Non publié
 
+### 0.2.0.0 — Jalon 2 · Recentrage produit
+- Démarrage direct sur `Accueil` au lieu de `Musique locale` (`ui/app.js`, `ui/studio.html`).
+- Navigation latérale simplifiée (`Accueil`, `Explorer`, `Historique`, `Paramètres`) : retrait de `Musique locale` et des boutons d’import fichiers/dossiers de l’interface principale (moteur local gelé dans Git, `D20`/`2A`).
+- Retrait du réglage trompeur de qualité audio (`tiny/medium/large/hd720`) et des affirmations infondées sur l’abonnement Premium dans `Paramètres`.
+- Distinction explicite entre l’autorisation catalogue (en mémoire) et la session du site de lecture dans `Paramètres`.
+
 ### 0.1.9.0 — Jalon 1 · Stabilisation
 - Correction du formatage `rustfmt` dans `src-tauri/src/lib.rs` (cause de l'échec CI sur `cargo fmt --check`).
 - Réconciliation documentaire : doublon `D15` renuméroté en `D19` (suspendue), ajout de `D20` (`1A, 2A, 3B`), création de `docs/ROADMAP.md` (7 jalons + liste de gel + inventaire des voies de lecture), et ajout de la règle de test bout-en-bout dans `AGENTS.md`.
