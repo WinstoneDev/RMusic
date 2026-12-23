@@ -343,6 +343,7 @@ function mountStudioUi() {
     sourceYtBtn: document.getElementById("source-yt-btn"),
     importFilesBtn: document.getElementById("import-files-btn"),
     importFolderBtn: document.getElementById("import-folder-btn"),
+    ytmLoginBtn: document.getElementById("ytm-login-btn"),
     lyricsPanel: document.getElementById("listening-lyrics-panel"),
     lyricsSourceBadge: document.getElementById("lyrics-source-badge"),
     lyricsBody: document.getElementById("lyrics-body"),
@@ -553,6 +554,13 @@ function mountStudioUi() {
       uiState.view = "library";
       els.main.setAttribute("data-view", "library");
       document.body.setAttribute("data-view", "library");
+    }
+    if (uiState.playback && uiState.playback.activeProvider === "youtube_music") {
+      stopPolling();
+      controller.closePlayer();
+    } else if (uiState.playback && uiState.playback.activeProvider === "local") {
+      stopPolling();
+      client.playerControl("pause").then(applyPlaybackState).catch(() => {});
     }
     els.liveStatus.textContent = "Scène libérée.";
     renderAll(controller.getSnapshot());
@@ -939,7 +947,7 @@ function mountStudioUi() {
       try {
         const pb = await client.playerState();
         applyPlaybackState(pb);
-        if (pb.status !== "playing" && pb.status !== "loading") {
+        if (pb.status !== "playing" && pb.status !== "loading" && pb.activeProvider !== "youtube_music") {
           stopPolling();
         }
       } catch (_err) {
@@ -1055,30 +1063,38 @@ function mountStudioUi() {
     uiState.playback = pb;
     const caps = pb.capabilities || {};
 
-    if (pb.currentTrack && pb.activeProvider === "local") {
+    if (pb.currentTrack && (pb.activeProvider === "local" || pb.activeProvider === "youtube_music")) {
       const t = pb.currentTrack;
+      const isYtm = pb.activeProvider === "youtube_music";
+      const currentThumb = t.thumbnail || (uiState.localTrack && uiState.localTrack.trackRef === t.trackRef ? uiState.localTrack.thumbnail : null);
       uiState.localTrack = {
         trackRef: t.trackRef,
-        provider: "local",
+        provider: pb.activeProvider,
         title: t.title,
         channel: t.artist || "",
         artist: t.artist || "",
         album: t.album || "",
-        thumbnail: t.thumbnail || null,
+        thumbnail: currentThumb,
         availability: t.availability || "candidate",
       };
       uiState.localOriginLabel = t.album
         ? t.album
-        : t.format
-          ? "Local · " + t.format
-          : "Musique locale";
-      if (prevRef !== t.trackRef) {
+        : isYtm
+          ? "YouTube Music"
+          : t.format
+            ? "Local · " + t.format
+            : "Musique locale";
+      if (!isYtm && prevRef !== t.trackRef) {
         loadLyricsForTrack(t.trackRef);
+      } else if (isYtm) {
+        uiState.lyricsTrackRef = null;
+        uiState.lyrics = null;
       }
     }
 
     const isPlaying = pb.status === "playing";
-    if (isPlaying) {
+    const isLoading = pb.status === "loading";
+    if (isPlaying || isLoading || pb.activeProvider === "youtube_music") {
       ensurePolling();
     }
 
@@ -1187,8 +1203,11 @@ function mountStudioUi() {
       els.transportTimeTotal.textContent = pb.durationMs > 0 ? formatMs(pb.durationMs) : "--:--";
     }
     if (els.playerMetaNote) {
+      const isYtm = pb.activeProvider === "youtube_music";
       els.playerMetaNote.textContent = caps.playPause
-        ? isPlaying ? "Lecture audio locale active" : "Audio local en pause"
+        ? isYtm
+          ? isPlaying ? "Lecture YouTube Music active" : isLoading ? "Chargement YouTube Music…" : "YouTube Music en pause"
+          : isPlaying ? "Lecture audio locale active" : "Audio local en pause"
         : "Lecture audio indisponible pour cette source";
     }
 
@@ -1212,6 +1231,9 @@ function mountStudioUi() {
     }
     if (els.importFolderBtn) {
       els.importFolderBtn.hidden = !showImport;
+    }
+    if (els.ytmLoginBtn) {
+      els.ytmLoginBtn.hidden = uiState.source !== "youtube";
     }
   }
 
@@ -1565,13 +1587,28 @@ function mountStudioUi() {
         mainBtn.appendChild(el("span", "track-duration", durationText));
       }
 
-      mainBtn.addEventListener("click", () => {
+      mainBtn.addEventListener("click", async () => {
         const originLabel = isPlaylist && plSnap.activePlaylistTitle
           ? "Dans " + plSnap.activePlaylistTitle
           : snapshot.lastQuery
             ? "Recherche · " + snapshot.lastQuery
-            : "Titre sélectionné";
-        selectTrackLocally(track, originLabel);
+            : "YouTube Music";
+        const prevTrack = uiState.localTrack;
+        const prevOrigin = uiState.localOriginLabel;
+        uiState.localTrack = { ...track };
+        uiState.localOriginLabel = originLabel;
+        uiState.lyricsTrackRef = null;
+        uiState.lyrics = null;
+        renderAll(controller.getSnapshot());
+        const res = await controller.selectTrack(track);
+        if (res && res.ok) {
+          ensurePolling();
+          client.playerState().then(applyPlaybackState).catch(() => {});
+        } else if (!res || !res.dropped) {
+          uiState.localTrack = prevTrack;
+          uiState.localOriginLabel = prevOrigin;
+          renderAll(controller.getSnapshot());
+        }
       });
       li.appendChild(mainBtn);
 
@@ -1636,9 +1673,13 @@ function mountStudioUi() {
       els.liveStatus.textContent = "Aucun titre lisible suivant dans la file.";
       return;
     }
-    const res = selectTrackLocally(candidate.track, "Depuis la file");
+    const res = await controller.selectTrack(candidate.track);
     if (res && res.ok) {
+      uiState.localTrack = { ...candidate.track };
+      uiState.localOriginLabel = "Depuis la file";
       playlists.markEntryCurrent(candidate.entryId);
+      ensurePolling();
+      client.playerState().then(applyPlaybackState).catch(() => {});
     }
     renderQueue();
   }
@@ -1826,6 +1867,16 @@ function mountStudioUi() {
   }
   if (els.importFolderBtn) {
     els.importFolderBtn.addEventListener("click", () => handleImport("folder"));
+  }
+  if (els.ytmLoginBtn) {
+    els.ytmLoginBtn.addEventListener("click", async () => {
+      try {
+        await client.ytmOpenLogin();
+        els.liveStatus.textContent = "Fenêtre de connexion YouTube Music ouverte. Connectez-vous puis fermez-la.";
+      } catch (_err) {
+        els.liveStatus.textContent = "Impossible d’ouvrir la session YouTube Music.";
+      }
+    });
   }
   if (els.transportPlay) {
     els.transportPlay.addEventListener("click", async () => {

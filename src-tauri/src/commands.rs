@@ -771,32 +771,70 @@ pub async fn select(
     webview: tauri::Webview,
     request: tauri::ipc::Request<'_>,
     state: tauri::State<'_, StudioState>,
+    local: tauri::State<'_, crate::local_commands::LocalAudioState>,
+    ytm: tauri::State<'_, crate::ytm_session::YtmSession>,
 ) -> Result<StatusResponse, &'static str> {
-    use tauri::Manager;
-
     validate_tauri_caller(&webview, &request)?;
     let input: SelectInput = parse_request_body(&request)?;
-    let bounds = match input.bounds {
+    let _bounds = match input.bounds {
         Some(raw) => Some(raw.validated().ok_or_else(|| ApiError::Invalid.as_code())?),
         None => None,
     };
     let state = state.inner().clone();
     let _player_guard = state.lock_player()?;
     let (generation, destination) = state.resolve_track_destination(input, Instant::now())?;
-    let studio = app
-        .get_webview_window(STUDIO_WINDOW_LABEL)
-        .ok_or_else(|| ApiError::Invalid.as_code())?;
-    if crate::player::open_studio_player(&app, &studio, destination, bounds).is_err() {
+    // Close any legacy docked embed surface and open the hidden YouTube Music session.
+    crate::player::close_studio_player(&app);
+    if ytm.open_track(&app, &destination).is_err() {
         let _ = state.set_player_open(false);
         return Err("player");
     }
     if !state.is_generation_current(generation, Instant::now()) {
-        crate::player::close_studio_player(&app);
+        ytm.pause_if_open(&app);
         let _ = state.set_player_open(false);
         return Err(ApiError::SignedOut.as_code());
     }
+    local.activate_youtube_music();
     state.set_player_open(true)?;
     Ok(StatusResponse { status: "opened" })
+}
+
+#[tauri::command]
+pub fn ytm_open_login(
+    app: tauri::AppHandle,
+    webview: tauri::Webview,
+    request: tauri::ipc::Request<'_>,
+    ytm: tauri::State<'_, crate::ytm_session::YtmSession>,
+) -> Result<StatusResponse, &'static str> {
+    validate_tauri_caller(&webview, &request)?;
+    let _input: EmptyInput = parse_request_body(&request)?;
+    ytm.open_login(&app)?;
+    Ok(StatusResponse { status: "opened" })
+}
+
+#[tauri::command]
+pub fn ytm_hide_window(
+    app: tauri::AppHandle,
+    webview: tauri::Webview,
+    request: tauri::ipc::Request<'_>,
+    ytm: tauri::State<'_, crate::ytm_session::YtmSession>,
+) -> Result<StatusResponse, &'static str> {
+    validate_tauri_caller(&webview, &request)?;
+    let _input: EmptyInput = parse_request_body(&request)?;
+    ytm.hide_window(&app);
+    Ok(StatusResponse { status: "hidden" })
+}
+
+#[tauri::command]
+pub fn ytm_status(
+    app: tauri::AppHandle,
+    webview: tauri::Webview,
+    request: tauri::ipc::Request<'_>,
+    ytm: tauri::State<'_, crate::ytm_session::YtmSession>,
+) -> Result<crate::ytm_session::YtmStatusDto, &'static str> {
+    validate_tauri_caller(&webview, &request)?;
+    let _input: EmptyInput = parse_request_body(&request)?;
+    Ok(ytm.status(&app))
 }
 
 #[tauri::command]
@@ -825,10 +863,12 @@ pub fn close_player(
     webview: tauri::Webview,
     request: tauri::ipc::Request<'_>,
     state: tauri::State<'_, StudioState>,
+    ytm: tauri::State<'_, crate::ytm_session::YtmSession>,
 ) -> Result<StatusResponse, &'static str> {
     validate_tauri_caller(&webview, &request)?;
     let _input: EmptyInput = parse_request_body(&request)?;
     crate::player::close_studio_player(&app);
+    ytm.pause_if_open(&app);
     state.close_player()
 }
 

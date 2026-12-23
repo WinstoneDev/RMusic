@@ -172,6 +172,17 @@ impl LocalAudioState {
         }
     }
 
+    pub fn active_provider(&self) -> Option<ProviderId> {
+        self.data.lock().ok().and_then(|d| d.active_provider)
+    }
+
+    pub fn activate_youtube_music(&self) {
+        self.engine.pause();
+        if let Ok(mut data) = self.data.lock() {
+            data.active_provider = Some(ProviderId::YoutubeMusic);
+        }
+    }
+
     fn load_track_internal(
         &self,
         track_ref: &str,
@@ -557,34 +568,80 @@ pub fn local_lyrics(
 
 #[tauri::command]
 pub fn player_state(
+    app: tauri::AppHandle,
     webview: tauri::Webview,
     request: tauri::ipc::Request<'_>,
     state: tauri::State<'_, LocalAudioState>,
+    ytm: tauri::State<'_, crate::ytm_session::YtmSession>,
 ) -> Result<PlaybackStateDto, &'static str> {
     validate_tauri_caller(&webview, &request)?;
+    if state.active_provider() == Some(ProviderId::YoutubeMusic) {
+        if let Some(snap) = ytm.playback_snapshot(&app) {
+            return Ok(snap);
+        }
+        return Ok(PlaybackStateDto {
+            status: PlaybackStatus::Loading,
+            active_provider: Some(ProviderId::YoutubeMusic),
+            current_track: None,
+            position_ms: 0,
+            duration_ms: 0,
+            volume: 1.0,
+            muted: false,
+            shuffle: false,
+            repeat: RepeatMode::Off,
+            queue_index: None,
+            queue_len: 0,
+            capabilities: ProviderCapabilities::YOUTUBE_MUSIC,
+        });
+    }
     Ok(state.snapshot())
 }
 
 #[tauri::command]
 pub fn player_control(
+    app: tauri::AppHandle,
     webview: tauri::Webview,
     request: tauri::ipc::Request<'_>,
     state: tauri::State<'_, LocalAudioState>,
+    ytm: tauri::State<'_, crate::ytm_session::YtmSession>,
 ) -> Result<PlaybackStateDto, &'static str> {
     validate_tauri_caller(&webview, &request)?;
     let input: PlayerControlInput = parse_request_body(&request)?;
+    if state.active_provider() == Some(ProviderId::YoutubeMusic) {
+        let _ = ytm.send_command(&app, &input.action, input.value);
+        if let Some(snap) = ytm.playback_snapshot(&app) {
+            return Ok(snap);
+        }
+        return Ok(PlaybackStateDto {
+            status: PlaybackStatus::Loading,
+            active_provider: Some(ProviderId::YoutubeMusic),
+            current_track: None,
+            position_ms: 0,
+            duration_ms: 0,
+            volume: 1.0,
+            muted: false,
+            shuffle: false,
+            repeat: RepeatMode::Off,
+            queue_index: None,
+            queue_len: 0,
+            capabilities: ProviderCapabilities::YOUTUBE_MUSIC,
+        });
+    }
     state.apply_control(&input.action, input.value);
     Ok(state.snapshot())
 }
 
 #[tauri::command]
 pub fn player_load_local(
+    app: tauri::AppHandle,
     webview: tauri::Webview,
     request: tauri::ipc::Request<'_>,
     state: tauri::State<'_, LocalAudioState>,
+    ytm: tauri::State<'_, crate::ytm_session::YtmSession>,
 ) -> Result<PlaybackStateDto, &'static str> {
     validate_tauri_caller(&webview, &request)?;
     let input: LoadLocalInput = parse_request_body(&request)?;
+    ytm.pause_if_open(&app);
     let autoplay = input.autoplay.unwrap_or(true);
     let start_ms = input.start_ms.unwrap_or(0);
     state.load_track_internal(&input.track_ref, input.queue_refs, start_ms, autoplay)?;

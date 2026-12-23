@@ -12,6 +12,8 @@ mod platform;
 pub mod player;
 pub mod provider;
 pub mod window;
+pub mod ytm;
+pub mod ytm_session;
 
 #[cfg(target_os = "windows")]
 const IDENTITY_BENCH_NAME: &str = "org.rmusic.identitybench";
@@ -27,6 +29,7 @@ pub fn run() {
     let result = tauri::Builder::default()
         .manage(commands::StudioState::new())
         .manage(local_commands::LocalAudioState::new())
+        .manage(ytm_session::YtmSession::new())
         .invoke_handler(tauri::generate_handler![
             commands::connect,
             commands::disconnect,
@@ -36,6 +39,9 @@ pub fn run() {
             commands::select,
             commands::resize_player,
             commands::close_player,
+            commands::ytm_open_login,
+            commands::ytm_hide_window,
+            commands::ytm_status,
             local_commands::provider_capabilities,
             local_commands::local_import_files,
             local_commands::local_import_folder,
@@ -71,13 +77,15 @@ pub fn run() {
                     }
                     tauri::WindowEvent::Destroyed => {
                         window.state::<local_commands::LocalAudioState>().shutdown();
+                        window
+                            .state::<ytm_session::YtmSession>()
+                            .destroy(window.app_handle());
                         player::close_studio_player(window.app_handle());
                         let _ = window.state::<commands::StudioState>().shutdown();
                     }
                     tauri::WindowEvent::Resized(_) if window.is_minimized().unwrap_or(false) => {
-                        // Background playback remains active for local audio; only close the YouTube embedded surface.
+                        // Background playback remains active for both local audio and the hidden YouTube Music session.
                         player::close_studio_player(window.app_handle());
-                        let _ = window.state::<commands::StudioState>().close_player();
                     }
                     _ => {}
                 }
@@ -95,6 +103,7 @@ pub fn run() {
         Ok(app) => app.run(|handle, event| {
             if matches!(event, tauri::RunEvent::Exit) {
                 handle.state::<local_commands::LocalAudioState>().shutdown();
+                handle.state::<ytm_session::YtmSession>().destroy(handle);
                 player::close_studio_player(handle);
                 let _ = handle.state::<commands::StudioState>().shutdown();
             }

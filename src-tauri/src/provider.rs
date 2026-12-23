@@ -59,24 +59,25 @@ impl ProviderCapabilities {
         uses_external_player_surface: false,
     };
 
-    /// Honest capabilities of the authorized YouTube Music integration
-    /// (Data API v3 metadata + official visible player surface).
+    /// Honest capabilities of the YouTube Music web session bridge (D15).
+    /// Playback runs in the hidden official `music.youtube.com` WebView using
+    /// the user's own session; shuffle/repeat/lyrics remain disabled until bridged.
     pub const YOUTUBE_MUSIC: Self = Self {
         search: true,
         playlists: true,
-        play_pause: false,
-        previous: false,
-        next: false,
-        seek: false,
-        volume: false,
+        play_pause: true,
+        previous: true,
+        next: true,
+        seek: true,
+        volume: true,
         shuffle: false,
         repeat: false,
         lyrics: false,
         queue_edit: true,
-        background_playback: false,
+        background_playback: true,
         cover_art: true,
         import_local: false,
-        uses_external_player_surface: true,
+        uses_external_player_surface: false,
     };
 
     /// Safe baseline when no source is active.
@@ -249,17 +250,21 @@ mod tests {
     }
 
     #[test]
-    fn youtube_provider_disables_unsupported_audio_controls() {
+    fn youtube_provider_exposes_bridge_capabilities() {
         let yt = YouTubeMusicProvider;
         let caps = yt.capabilities();
         assert_eq!(yt.id(), ProviderId::YoutubeMusic);
         assert!(caps.search);
         assert!(caps.playlists);
-        assert!(caps.uses_external_player_surface);
-        assert!(!caps.play_pause);
-        assert!(!caps.seek);
-        assert!(!caps.volume);
-        assert!(!caps.background_playback);
+        assert!(caps.play_pause);
+        assert!(caps.previous);
+        assert!(caps.next);
+        assert!(caps.seek);
+        assert!(caps.volume);
+        assert!(caps.background_playback);
+        assert!(!caps.uses_external_player_surface);
+        assert!(!caps.shuffle);
+        assert!(!caps.repeat);
         assert!(!caps.lyrics);
     }
 

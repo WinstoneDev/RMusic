@@ -228,3 +228,15 @@ L’exception de licence dans `deny.toml` est limitée à la version verrouillé
 Sous Windows, le bouton de connexion lance le navigateur système depuis l’adaptateur natif. Le code à usage unique et le vérificateur PKCE servent uniquement au POST HTTPS vers le point d’échange fixe de Google. Le client réutilise la politique HTTPS sans redirection. Le JSON d’identifiants Desktop est lu depuis le profil Windows, hors dépôt. Le jeton d’accès reste en mémoire Rust et le réseau ne bloque ni l’interface ni la déconnexion. La génération de session est vérifiée avant et après toute lecture distante. La fermeture, l’annulation ou l’expiration invalident le résultat des opérations en cours. [Documentation OAuth Desktop](https://developers.google.com/identity/protocols/oauth2/native-app)
 
 L’ouverture dans une WebView, un secret intégré au binaire et le renouvellement des jetons ont été écartés. Le parcours réel Google sera validé lors de la recette Windows du Studio.
+
+<a id="d15"></a>
+## D15 — Pont de session YouTube Music en coulisses
+
+À la demande du responsable (utilisateur abonné YouTube Music Premium), RMusic peut désormais piloter le client web officiel `music.youtube.com` chargé dans une WebView dédiée (`ytm-player`) et masquée après connexion :
+
+- **Profil persistant isolé** (`ytm-session-webview` dans le dossier local applicatif). L’utilisateur s’authentifie directement sur la page officielle de Google via le bouton « Session YouTube Music ». Fermer cette fenêtre la masque sans interrompre la session ni la lecture.
+- **Aucune lecture de cookies, stockage ou jeton** : les scripts fixes de `src-tauri/src/ytm.rs` ne lisent que `#movie_player`, `navigator.mediaSession` et le booléen `ytcfg.get('LOGGED_IN')`. Aucune chaîne issue de l’interface ou de la page n’est injectée dans un script.
+- **Navigation fermée et aucune capability IPC** : `ytm-player` n’accepte qu’une liste blanche explicite d’hôtes officiels (`music.youtube.com`, `www.youtube.com`, `m.youtube.com`, `accounts.youtube.com`, `consent.youtube.com`, `accounts.google.com`, `consent.google.com`, `gds.google.com`, `www.google.com`, `accounts.google.<tld>`), refuse les nouvelles fenêtres et téléchargements, et n’a accès à aucune commande Tauri.
+- **Échange de données validé côté Rust** : les instantanés retournés par la page sont bornés (32 Kio), typés, tronqués et leurs pochettes sont téléchargées par `ThumbnailFetcher` en `data:` URI validées par octets magiques pour préserver la CSP stricte.
+- **Capacités honnêtes** : lecture/pause, précédent/suivant, seek, volume/sourdine, lecture en arrière-plan et pochettes sont activés pour YouTube Music. Aléatoire, répétition et paroles restent désactivés tant qu’ils ne sont pas branchés de manière fiable.
+- **Risque assumé** : le pilotage d’une session web en arrière-plan est une zone grise vis-à-vis des conditions d’utilisation de Google et peut casser si la structure de `music.youtube.com` évolue. Aucune protection, DRM ou publicité n’est contournée ni bloquée.

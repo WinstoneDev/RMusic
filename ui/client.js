@@ -260,6 +260,20 @@ export function createStudioClient(options = {}) {
       return sanitizeStatus(response, "closed");
     },
 
+    async ytmOpenLogin() {
+      const response = await call("ytm_open_login", {});
+      return sanitizeStatus(response, "opened");
+    },
+
+    async ytmHideWindow() {
+      const response = await call("ytm_hide_window", {});
+      return sanitizeStatus(response, "hidden");
+    },
+
+    async ytmStatus() {
+      return await call("ytm_status", {});
+    },
+
     async providerCapabilities() {
       return await call("provider_capabilities", {});
     },

@@ -1,0 +1,328 @@
+//! Runtime controller for the hidden official `music.youtube.com` WebView (D15).
+//!
+//! The user signs in directly on Google's official page inside a dedicated
+//! persistent WebView profile (`ytm-session-webview`). RMusic never reads
+//! cookies or storage, and the remote page has no access to Tauri IPC.
+
+use crate::{
+    https::ThumbnailFetcher,
+    provider::{PlaybackStateDto, ProviderCapabilities, ProviderId, RepeatMode, UnifiedTrackDto},
+    ytm::{self, YtmCommand, YtmSnapshot, YTM_HOME},
+};
+use serde::Serialize;
+use std::sync::{
+    atomic::{AtomicBool, Ordering},
+    Arc, Mutex,
+};
+use tauri::{AppHandle, Manager, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent};
+use url::Url;
+
+pub const YTM_WINDOW_LABEL: &str = "ytm-player";
+const PROFILE_DIR: &str = "ytm-session-webview";
+
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct YtmStatusDto {
+    pub window_open: bool,
+    pub login_visible: bool,
+    pub ready: bool,
+    pub signed_in: Option<bool>,
+    pub ad: bool,
+    pub track_title: String,
+    pub track_artist: String,
+}
+
+#[derive(Default)]
+struct CachedYtm {
+    snapshot: Option<YtmSnapshot>,
+    artwork_url: Option<String>,
+    artwork_data_uri: Option<String>,
+    artwork_loading: bool,
+    login_visible: bool,
+    last_video_id: Option<String>,
+}
+
+#[derive(Clone)]
+pub struct YtmSession {
+    data: Arc<Mutex<CachedYtm>>,
+    poll_in_flight: Arc<AtomicBool>,
+    allow_close: Arc<AtomicBool>,
+}
+
+impl Default for YtmSession {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl YtmSession {
+    pub fn new() -> Self {
+        Self {
+            data: Arc::new(Mutex::new(CachedYtm::default())),
+            poll_in_flight: Arc::new(AtomicBool::new(false)),
+            allow_close: Arc::new(AtomicBool::new(false)),
+        }
+    }
+
+    fn ensure_window(&self, app: &AppHandle, show: bool) -> Result<WebviewWindow, &'static str> {
+        if let Some(existing) = app.get_webview_window(YTM_WINDOW_LABEL) {
+            if show {
+                let _ = existing.show();
+                let _ = existing.set_focus();
+                if let Ok(mut data) = self.data.lock() {
+                    data.login_visible = true;
+                }
+            }
+            return Ok(existing);
+        }
+
+        let profile = app
+            .path()
+            .app_local_data_dir()
+            .map_err(|_| "player")?
+            .join(PROFILE_DIR);
+        let initial_url: Url = YTM_HOME.parse().map_err(|_| "player")?;
+        let window =
+            WebviewWindowBuilder::new(app, YTM_WINDOW_LABEL, WebviewUrl::External(initial_url))
+                .title("RMusic — Connexion YouTube Music")
+                .inner_size(1024.0, 720.0)
+                .min_inner_size(480.0, 360.0)
+                .visible(show)
+                .data_directory(profile)
+                .disable_drag_drop_handler()
+                .devtools(false)
+                .on_new_window(|_, _| tauri::webview::NewWindowResponse::Deny)
+                .on_download(|_, _| false)
+                .on_navigation(ytm::is_allowed_navigation)
+                .on_permission_request(|_, kind| {
+                    use tauri::webview::{PermissionKind, PermissionResponse};
+                    match kind {
+                        PermissionKind::MediaKeySystemAccess | PermissionKind::Autoplay => {
+                            PermissionResponse::Allow
+                        }
+                        _ => PermissionResponse::Deny,
+                    }
+                })
+                .build()
+                .map_err(|_| "player")?;
+
+        let data = self.data.clone();
+        let allow_close = self.allow_close.clone();
+        let window_clone = window.clone();
+        window.on_window_event(move |event| {
+            if let WindowEvent::CloseRequested { api, .. } = event {
+                if !allow_close.load(Ordering::Acquire) {
+                    // Keep the session and playback alive in the background.
+                    api.prevent_close();
+                    let _ = window_clone.hide();
+                    if let Ok(mut guard) = data.lock() {
+                        guard.login_visible = false;
+                    }
+                }
+            } else if matches!(event, WindowEvent::Destroyed) {
+                if let Ok(mut guard) = data.lock() {
+                    guard.login_visible = false;
+                    guard.snapshot = None;
+                }
+            }
+        });
+
+        if let Ok(mut guard) = self.data.lock() {
+            guard.login_visible = show;
+        }
+        Ok(window)
+    }
+
+    pub fn open_login(&self, app: &AppHandle) -> Result<(), &'static str> {
+        let _ = self.ensure_window(app, true)?;
+        Ok(())
+    }
+
+    pub fn hide_window(&self, app: &AppHandle) {
+        if let Some(window) = app.get_webview_window(YTM_WINDOW_LABEL) {
+            let _ = window.hide();
+        }
+        if let Ok(mut guard) = self.data.lock() {
+            guard.login_visible = false;
+        }
+    }
+
+    pub fn open_track(&self, app: &AppHandle, destination: &Url) -> Result<(), &'static str> {
+        let video_id = destination
+            .query_pairs()
+            .find(|(k, _)| k == "v")
+            .map(|(_, v)| v.into_owned())
+            .or_else(|| {
+                destination
+                    .path_segments()
+                    .and_then(|mut s| (s.next() == Some("embed")).then(|| s.next()).flatten())
+                    .map(str::to_owned)
+            })
+            .ok_or("invalid")?;
+        let target = ytm::watch_url(&video_id, None).ok_or("invalid")?;
+        let window = self.ensure_window(app, false)?;
+        let _ = window.hide();
+        if let Ok(mut guard) = self.data.lock() {
+            guard.login_visible = false;
+            guard.last_video_id = Some(video_id);
+        }
+        window.navigate(target).map_err(|_| "player")?;
+        self.trigger_poll(app);
+        Ok(())
+    }
+
+    pub fn send_command(&self, app: &AppHandle, action: &str, value: Option<f64>) -> bool {
+        let Some(cmd) = YtmCommand::parse(action, value) else {
+            return false;
+        };
+        let Some(window) = app.get_webview_window(YTM_WINDOW_LABEL) else {
+            return false;
+        };
+        let ok = window.eval(cmd.script()).is_ok();
+        if ok {
+            self.trigger_poll(app);
+        }
+        ok
+    }
+
+    pub fn pause_if_open(&self, app: &AppHandle) {
+        if app.get_webview_window(YTM_WINDOW_LABEL).is_some() {
+            let _ = self.send_command(app, "pause", None);
+        }
+    }
+
+    pub fn trigger_poll(&self, app: &AppHandle) {
+        let Some(window) = app.get_webview_window(YTM_WINDOW_LABEL) else {
+            return;
+        };
+        if self.poll_in_flight.swap(true, Ordering::AcqRel) {
+            return;
+        }
+        let data = self.data.clone();
+        let in_flight = self.poll_in_flight.clone();
+        let res = window.eval_with_callback(ytm::READ_SCRIPT, move |json| {
+            in_flight.store(false, Ordering::Release);
+            let Some(snap) = ytm::parse_snapshot(&json) else {
+                return;
+            };
+            let fetch_url = {
+                let Ok(mut guard) = data.lock() else {
+                    return;
+                };
+                let candidate = snap
+                    .artwork_url
+                    .clone()
+                    .or_else(|| snap.video_id.as_deref().and_then(ytm::fallback_artwork));
+                let need_fetch = match (&candidate, &guard.artwork_url) {
+                    (Some(next), Some(prev)) => next != prev && !guard.artwork_loading,
+                    (Some(_), None) => !guard.artwork_loading,
+                    _ => false,
+                };
+                if need_fetch {
+                    guard.artwork_url = candidate.clone();
+                    guard.artwork_data_uri = None;
+                    guard.artwork_loading = true;
+                }
+                guard.snapshot = Some(snap);
+                if need_fetch {
+                    candidate
+                } else {
+                    None
+                }
+            };
+            if let Some(url) = fetch_url {
+                let data_bg = data.clone();
+                std::thread::spawn(move || {
+                    let fetched = ThumbnailFetcher::new().and_then(|f| f.fetch_data_url(&url));
+                    if let Ok(mut guard) = data_bg.lock() {
+                        if guard.artwork_url.as_deref() == Some(url.as_str()) {
+                            guard.artwork_data_uri = fetched;
+                        }
+                        guard.artwork_loading = false;
+                    }
+                });
+            }
+        });
+        if res.is_err() {
+            self.poll_in_flight.store(false, Ordering::Release);
+        }
+    }
+
+    pub fn status(&self, app: &AppHandle) -> YtmStatusDto {
+        self.trigger_poll(app);
+        let window_open = app.get_webview_window(YTM_WINDOW_LABEL).is_some();
+        let Ok(guard) = self.data.lock() else {
+            return YtmStatusDto {
+                window_open,
+                login_visible: false,
+                ready: false,
+                signed_in: None,
+                ad: false,
+                track_title: String::new(),
+                track_artist: String::new(),
+            };
+        };
+        let snap = guard.snapshot.as_ref();
+        YtmStatusDto {
+            window_open,
+            login_visible: guard.login_visible,
+            ready: snap.is_some_and(|s| s.ready),
+            signed_in: snap.and_then(|s| s.signed_in),
+            ad: snap.is_some_and(|s| s.ad),
+            track_title: snap.map(|s| s.title.clone()).unwrap_or_default(),
+            track_artist: snap.map(|s| s.artist.clone()).unwrap_or_default(),
+        }
+    }
+
+    pub fn playback_snapshot(&self, app: &AppHandle) -> Option<PlaybackStateDto> {
+        self.trigger_poll(app);
+        let guard = self.data.lock().ok()?;
+        let snap = guard.snapshot.as_ref()?;
+        let video_id = snap
+            .video_id
+            .clone()
+            .or_else(|| guard.last_video_id.clone())?;
+        let title = if snap.title.is_empty() {
+            "YouTube Music".to_owned()
+        } else {
+            snap.title.clone()
+        };
+        let track = UnifiedTrackDto {
+            track_ref: format!("ytm_{video_id}"),
+            provider: ProviderId::YoutubeMusic,
+            title,
+            artist: snap.artist.clone(),
+            album: snap.album.clone(),
+            duration_ms: snap.duration_ms,
+            thumbnail: guard.artwork_data_uri.clone(),
+            availability: "candidate".to_owned(),
+            has_lyrics: false,
+            format: Some("YouTube Music".to_owned()),
+        };
+        Some(PlaybackStateDto {
+            status: snap.status,
+            active_provider: Some(ProviderId::YoutubeMusic),
+            current_track: Some(track),
+            position_ms: snap.position_ms,
+            duration_ms: snap.duration_ms,
+            volume: snap.volume,
+            muted: snap.muted,
+            shuffle: false,
+            repeat: RepeatMode::Off,
+            queue_index: None,
+            queue_len: 0,
+            capabilities: ProviderCapabilities::YOUTUBE_MUSIC,
+        })
+    }
+
+    pub fn destroy(&self, app: &AppHandle) {
+        self.allow_close.store(true, Ordering::Release);
+        if let Some(window) = app.get_webview_window(YTM_WINDOW_LABEL) {
+            let _ = window.destroy();
+        }
+        if let Ok(mut guard) = self.data.lock() {
+            guard.login_visible = false;
+            guard.snapshot = None;
+        }
+    }
+}
