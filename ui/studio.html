@@ -34,31 +34,25 @@
         <h1 class="brand-name">RMusic</h1>
       </div>
 
-      <nav class="source-nav" aria-label="Sources musicales">
-        <button id="source-home-btn" class="source-nav-btn" type="button" aria-current="false">
+      <nav class="source-nav" aria-label="Navigation principale">
+        <button id="source-home-btn" class="source-nav-btn" type="button" aria-current="true">
           <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" focusable="false">
             <path d="M4 11.5 12 4.5l8 7V20a1 1 0 0 1-1 1h-4.5v-5.5h-5V21H5a1 1 0 0 1-1-1v-8.5Z" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linejoin="round"></path>
           </svg>
           <span>Accueil</span>
         </button>
-        <button id="source-local-btn" class="source-nav-btn" type="button" aria-current="true">
+        <button id="source-yt-btn" class="source-nav-btn" type="button" aria-current="false">
           <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" focusable="false">
-            <path d="M9 18V5l12-2v13M9 18a3 3 0 1 1-6 0 3 3 0 0 1 6 0Zm12-2a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"></path>
+            <circle cx="10.5" cy="10.5" r="6.5" fill="none" stroke="currentColor" stroke-width="1.75"></circle>
+            <line x1="15.3" y1="15.3" x2="20" y2="20" stroke="currentColor" stroke-width="1.75" stroke-linecap="round"></line>
           </svg>
-          <span>Musique locale</span>
+          <span>Explorer</span>
         </button>
         <button id="source-history-btn" class="source-nav-btn" type="button" aria-current="false">
           <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" focusable="false">
             <path d="M3 12a9 9 0 1 0 3-6.7L3 8m0-5v5h5m4-1v5l3 2" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"></path>
           </svg>
           <span>Historique</span>
-        </button>
-        <button id="source-yt-btn" class="source-nav-btn" type="button" aria-current="false">
-          <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" focusable="false">
-            <circle cx="12" cy="12" r="8.5" fill="none" stroke="currentColor" stroke-width="1.75"></circle>
-            <path d="m10 8.5 6 3.5-6 3.5v-7Z" fill="currentColor"></path>
-          </svg>
-          <span>YouTube Music</span>
         </button>
         <button id="source-settings-btn" class="source-nav-btn" type="button" aria-current="false">
           <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" focusable="false">
@@ -186,18 +180,12 @@
       <section id="catalog-panel" class="catalog-panel" aria-labelledby="catalog-heading" tabindex="-1">
         <div class="catalog-header">
           <div class="catalog-heading-group">
-            <h2 id="catalog-heading" class="catalog-title">Bibliothèque locale</h2>
+            <h2 id="catalog-heading" class="catalog-title">Accueil</h2>
             <span id="catalog-count" class="catalog-count">0</span>
           </div>
           <div class="catalog-header-actions">
-            <button id="import-files-btn" class="btn-header-action" type="button">
-              <span>Importer fichiers</span>
-            </button>
-            <button id="import-folder-btn" class="btn-header-action" type="button">
-              <span>Importer dossier</span>
-            </button>
             <button id="ytm-login-btn" class="btn-header-action" type="button" hidden>
-              <span>Session YouTube Music</span>
+              <span>Connexion lecture</span>
             </button>
             <button class="btn-header-action js-catalog-queue-all" type="button" hidden>
               <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" focusable="false">

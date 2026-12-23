@@ -289,7 +289,8 @@ function mountStudioUi() {
   }
 
   const uiState = {
-    source: "local", // "local" | "history" | "youtube"
+    source: "home", // "home" | "history" | "youtube" | "settings"
+    catalogSource: "search", // "search" | "playlist"
     catalogSource: "search", // "search" | "playlist"
     view: "library", // "library" | "listening"
     localTracks: [],
@@ -1285,7 +1286,7 @@ function mountStudioUi() {
     clearChildren(els.catalogBody);
     els.catalogHeading.textContent = "Accueil";
     const plSnap = playlists.getSnapshot();
-    const totalItems = plSnap.playlists.length + uiState.localHistory.length + uiState.localTracks.length;
+    const totalItems = plSnap.playlists.length + uiState.localHistory.length;
     els.catalogCount.textContent = String(totalItems);
     els.catalogPanel.setAttribute("aria-busy", "false");
     if (els.catalogQueueAll) {
@@ -1308,7 +1309,7 @@ function mountStudioUi() {
           card.appendChild(placeholder);
         }
         card.appendChild(el("span", "home-card-title", pl.title));
-        card.appendChild(el("span", "home-card-sub", "Playlist YouTube Music"));
+        card.appendChild(el("span", "home-card-sub", "Playlist"));
         card.addEventListener("click", () => {
           uiState.source = "youtube";
           uiState.catalogSource = "playlist";
@@ -1332,7 +1333,7 @@ function mountStudioUi() {
         placeholder.appendChild(createPlaylistIcon());
         card.appendChild(placeholder);
         card.appendChild(el("span", "home-card-title", entry.title));
-        card.appendChild(el("span", "home-card-sub", entry.artist || entry.album || "Musique locale"));
+        card.appendChild(el("span", "home-card-sub", entry.artist || entry.album || "Récemment écouté"));
         card.addEventListener("click", () => {
           playLocalTrack({
             trackRef: entry.trackRef,
@@ -1348,39 +1349,21 @@ function mountStudioUi() {
       els.catalogBody.appendChild(section);
     }
 
-    if (uiState.localTracks.length > 0) {
-      const section = el("section", "home-section");
-      section.appendChild(el("h3", "home-section-title", "Bibliothèque locale"));
-      const grid = el("div", "home-grid");
-      uiState.localTracks.slice(0, 8).forEach((track) => {
-        const card = el("button", "home-card");
-        card.type = "button";
-        const thumb = createThumb(track.thumbnail, "thumb-home-card");
-        if (thumb) {
-          card.appendChild(thumb);
-        } else {
-          const placeholder = el("span", "home-card-placeholder");
-          placeholder.appendChild(createPlaylistIcon());
-          card.appendChild(placeholder);
-        }
-        card.appendChild(el("span", "home-card-title", track.title));
-        card.appendChild(el("span", "home-card-sub", track.artist || track.album || "Audio local"));
-        card.addEventListener("click", () => playLocalTrack(track));
-        grid.appendChild(card);
-      });
-      section.appendChild(grid);
-      els.catalogBody.appendChild(section);
-    }
-
     if (totalItems === 0) {
       els.catalogBody.appendChild(
         createStateCard(
           snapshot.connected ? "Aucune playlist chargée" : "Bienvenue dans RMusic",
           snapshot.connected
-            ? "Lancez une recherche YouTube Music ou importez des fichiers audio locaux."
-            : "Connectez-vous pour retrouver vos playlists YouTube Music ou importez votre musique locale.",
-          snapshot.connected ? "Importer des fichiers" : "Se connecter",
-          snapshot.connected ? () => handleImport("files") : () => controller.connect()
+            ? "Utilisez la recherche pour explorer votre catalogue ou chargez vos playlists."
+            : "Connectez-vous pour retrouver vos playlists et explorer votre musique.",
+          snapshot.connected ? "Explorer" : "Se connecter",
+          snapshot.connected
+            ? () => {
+                uiState.source = "youtube";
+                syncSourceNav();
+                els.searchInput.focus();
+              }
+            : () => controller.connect()
         )
       );
     }
@@ -1397,76 +1380,39 @@ function mountStudioUi() {
 
     const wrap = el("div", "settings-grid");
 
-    const qCard = el("section", "settings-card");
-    qCard.appendChild(el("h3", "settings-card-title", "Qualité audio YouTube Music"));
-    qCard.appendChild(
-      el(
-        "p",
-        "settings-card-desc",
-        "Appliquée au lecteur YouTube Music en arrière-plan. Le débit réel dépend de votre abonnement (Premium ou gratuit) et de votre connexion."
-      )
-    );
-    const qRow = el("div", "settings-options");
-    const qualities = [
-      { id: "auto", label: "Automatique" },
-      { id: "low", label: "Faible" },
-      { id: "normal", label: "Normale" },
-      { id: "high", label: "Élevée" },
-      { id: "max", label: "Maximale" },
-    ];
-    qualities.forEach((item) => {
-      const btn = el("button", "settings-pill", item.label);
-      btn.type = "button";
-      btn.setAttribute("aria-pressed", uiState.audioQuality === item.id ? "true" : "false");
-      btn.addEventListener("click", async () => {
-        try {
-          const res = await client.ytmSetAudioQuality(item.id);
-          uiState.audioQuality = (res && res.audioQuality) || item.id;
-          els.liveStatus.textContent = "Qualité audio réglée sur : " + item.label + ".";
-          renderSettingsCatalog();
-        } catch (_err) {
-          els.liveStatus.textContent = "Impossible d’enregistrer la qualité audio.";
-        }
-      });
-      qRow.appendChild(btn);
-    });
-    qCard.appendChild(qRow);
-    wrap.appendChild(qCard);
+    const aCard = el("section", "settings-card");
+    aCard.appendChild(el("h3", "settings-card-title", "Bibliothèque et compte"));
+    const apiText = controller.getSnapshot().connected
+      ? "Autorisation catalogue active pour cette session (jeton en mémoire uniquement)."
+      : "Déconnecté : connectez-vous pour rechercher et parcourir vos playlists.";
+    aCard.appendChild(el("p", "settings-card-desc", apiText));
+    wrap.appendChild(aCard);
 
     const sCard = el("section", "settings-card");
-    sCard.appendChild(el("h3", "settings-card-title", "Session YouTube Music"));
+    sCard.appendChild(el("h3", "settings-card-title", "Session du site de lecture"));
     const sessionStateText =
       uiState.ytmSignedIn === true
-        ? "Connectée automatiquement en arrière-plan — votre abonnement Premium s’applique sans publicité."
-        : "Une seule connexion est nécessaire : ensuite RMusic se reconnecte automatiquement en arrière-plan et masque la fenêtre tout seul.";
+        ? "Session du site détectée comme active."
+        : uiState.ytmSignedIn === false
+          ? "Session du site déconnectée. Cette session est distincte de l’autorisation catalogue."
+          : "État de la session du site en cours de vérification.";
     sCard.appendChild(el("p", "settings-card-desc", sessionStateText));
     const sBtn = el(
       "button",
       "btn-header-action",
-      uiState.ytmSignedIn === true ? "Gérer la session YouTube Music" : "Connecter YouTube Music"
+      uiState.ytmSignedIn === true ? "Ouvrir la session du site" : "Se connecter au site"
     );
     sBtn.type = "button";
     sBtn.addEventListener("click", async () => {
       try {
         await client.ytmOpenLogin();
-        els.liveStatus.textContent = "Fenêtre YouTube Music ouverte. Connectez-vous puis fermez-la.";
+        els.liveStatus.textContent = "Fenêtre de connexion ouverte.";
       } catch (_err) {
-        els.liveStatus.textContent = "Impossible d’ouvrir la session YouTube Music.";
+        els.liveStatus.textContent = "Impossible d’ouvrir la fenêtre de connexion.";
       }
     });
     sCard.appendChild(sBtn);
     wrap.appendChild(sCard);
-
-    const lCard = el("section", "settings-card");
-    lCard.appendChild(el("h3", "settings-card-title", "Moteur audio local"));
-    lCard.appendChild(
-      el(
-        "p",
-        "settings-card-desc",
-        "Lecture native en qualité d’origine sans perte : MP3, FLAC, M4A, AAC, WAV, OGG et Opus, avec pochettes et paroles LRC synchronisées."
-      )
-    );
-    wrap.appendChild(lCard);
 
     els.catalogBody.appendChild(wrap);
   }
@@ -2300,12 +2246,7 @@ function mountStudioUi() {
   syncSourceNav();
   renderQueue();
   renderAll(controller.getSnapshot());
-  refreshLocalLibrary("");
-  client.ytmGetSettings().then((s) => {
-    if (s && s.audioQuality) {
-      uiState.audioQuality = s.audioQuality;
-    }
-  }).catch(() => {});
+  refreshLocalHistory();
   const syncInitialYtmStatus = () => {
     client.ytmStatus().then((s) => {
       if (s && typeof s.signedIn === "boolean") {
