@@ -1,0 +1,11 @@
+{
+  "productName": "RMusic",
+  "version": "0.1.0",
+  "identifier": "org.rmusic.prototype",
+  "app": {
+    "windows": [],
+    "withGlobalTauri": false,
+    "security": { "capabilities": [] }
+  },
+  "bundle": { "active": false, "icon": ["icons/icon.ico", "icons/icon.png"] }
+}

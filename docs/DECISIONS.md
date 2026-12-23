@@ -101,3 +101,15 @@ Utiliser les événements principaux de WebView2 pour associer départ, redirect
 Limiter les dépendances natives directes à la cible Windows. Vérifier la version de `webview2-com` utilisée par Tauri avec `cargo tree --target x86_64-pc-windows-msvc`, aligner les versions et verrouiller la série mineure de Tauri utilisée pour `with_webview`. Documenter les invariants de chaque bloc `unsafe`. Le reste du lecteur utilise un contrat commun d’installation du suivi, distinct de `MediaBackend`. Aucun droit IPC ajouté. Sur macOS et Linux, conserver le mode invité tant qu’un suivi équivalent n’a pas été qualifié. En J4, marquer la connexion non testée sur ces moteurs et laisser ouverte toute validation qui en dépend.
 
 Wry 0.58.2 documente `MediaKeySystemAccess` sur Android. Sous Windows, conserver le refus des permissions inconnues. Mesurer la lecture en T02 sans attribuer automatiquement un échec au DRM. La vérification de l’origine ne préjuge pas de l’acceptation de la connexion par Google.
+
+Le filtre de navigation principal ne couvre pas les lancements de schémas externes demandés par une sous-trame. L’adaptateur Windows annule aussi ces demandes via [`LaunchingExternalUriScheme`](https://learn.microsoft.com/en-us/microsoft-edge/webview2/reference/win32/icorewebview2_18#add_launchingexternalurischeme). Toute impossibilité d’installation interrompt le démarrage.
+
+<a id="d10"></a>
+
+## D10 · Refus d’une redirection principale
+
+**Reprise de T01 autorisée.** Le filtre doit empêcher une origine refusée de devenir le document principal, même brièvement, d’y exécuter son contenu ou d’obtenir un titre confirmé. La liste des hôtes de D09 reste applicable. La garantie porte sur la navigation principale. Elle ne garantit aucune isolation réseau.
+
+Microsoft précise qu’un GET peut partir pendant le traitement de `NavigationStarting`. L’annulation conserve le document courant et produit `NavigationCompleted` avec `OPERATION_CANCELED`. Une destination peut donc recevoir des données avant la décision. Le banc précédent pouvait échouer malgré un refus effectif. Un titre neutre seul ne prouve pas davantage ce refus. Voir [Cancel](https://learn.microsoft.com/en-us/microsoft-edge/webview2/reference/win32/icorewebview2navigationstartingeventargs#get_cancel) et [l’ordre des événements](https://learn.microsoft.com/en-us/microsoft-edge/webview2/concepts/navigation-events).
+
+Écarter l’interception avant émission via `WebResourceRequested` en J0. Elle élargirait le périmètre au contrôle du trafic sans être nécessaire pour vérifier le document actif. Conserver les deux filtres et appliquer le [banc de refus](PLAN.md#refus-t01). Les observations supplémentaires sont réservées au test local.

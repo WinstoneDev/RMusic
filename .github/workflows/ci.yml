@@ -8,10 +8,6 @@ on:
 permissions:
   contents: read
 
-# T01 supprime cette dérogation dès que le projet Cargo existe.
-env:
-  ALLOW_DOCS_ONLY: 'true'
-
 jobs:
   verify:
     name: Vérification (${{ matrix.os }})
@@ -49,9 +45,6 @@ jobs:
             test -s src-tauri/Cargo.toml
             test -s src-tauri/Cargo.lock
             echo "rust=true" >> "$GITHUB_OUTPUT"
-          elif test "${ALLOW_DOCS_ONLY:-false}" = true && ! test -d src-tauri && ! test -f Cargo.toml; then
-            echo "rust=false" >> "$GITHUB_OUTPUT"
-            echo "Documents seuls. Aucun binaire compilé ni testé." >> "$GITHUB_STEP_SUMMARY"
           else
             echo "::error::Manifeste src-tauri/Cargo.toml absent"
             exit 1

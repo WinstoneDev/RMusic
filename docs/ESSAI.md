@@ -29,14 +29,58 @@ T01 et T02 restent ouvertes. Aucun verdict de faisabilité du service n’est é
 
 | Scénario | Résultat |
 | --- | --- |
-| Amorçage unique et refus du retour à la page vide | Non testé |
-| Redirection autorisée et titre neutre en transit | Non testé |
-| Redirection interdite et annulation | Non testé |
-| Navigations superposées et fin obsolète | Non testé |
+| Amorçage et refus du retour à la page vide | Amorçage OK, retour non testé |
+| Redirection autorisée et titre neutre en transit | OK en transit, fin remplacée par une seconde navigation |
+| Redirection interdite et annulation | Échec du critère du banc, deux essais |
+| Navigations superposées et fin obsolète | OK, titre neutre pendant B puis confirmation de B |
 | Échec réseau et maintien du titre neutre | Non testé |
-| Succès courant et hôte confirmé | Non testé |
+| Succès courant et hôte confirmé | OK sur la fixture locale initiale et sur B |
 
 Consigner le commit, les versions et les écarts sans URL ni données de session. En cas de doute sur le titre, arrêter avant la saisie.
+
+### Nouvelle suspension de T01 — 23 décembre 2026
+
+L'implémentation est présente sur la branche locale `t01-fenetre-essai`, en cours de travail. Le socle documentaire est au commit `84a0fea`. Tauri 2.13.1, runtime-wry 2.14.0, Wry 0.58.2 et webview2-com 0.39.1 sont verrouillés. Profil de test temporaire, deux ports de boucle locale. Aucun compte ni service réel utilisé.
+
+- `cargo check --locked` réussi. `cargo fmt --check`, `cargo clippy --locked --all-targets -- -D warnings` et `cargo test --locked` ont réussi pendant le développement. Trois tests de politique et de suivi passent. Les dernières modifications du banc ont été formatées et compilées par le test graphique. La recette complète reste à revalider.
+- `cargo audit` 0.23.0 réussi, 382 dépendances contrôlées. `cargo deny check` 0.22.3 réussi pour les avis, licences, sources et interdictions. Avertissements de versions multiples et de licences autorisées non rencontrées.
+- Le reviewer a vérifié le contrat D09 côté code et les corrections apportées au banc et aux refus de schémas externes. La recette effective a ensuite révélé un écart.
+
+Commande des deux essais graphiques depuis `src-tauri/` :
+
+```powershell
+cargo test --locked --test webview -- --ignored --test-threads=1
+```
+
+Le serveur autorisé redirige une navigation principale vers le port témoin interdit. Le titre reste neutre. Au premier essai, le port témoin accepte une connexion TCP, puis l'assertion échoue avec `forbidden destination reached` (code 1, 7,33 s). Au deuxième essai, l'assertion distingue une connexion seule d'une requête. Une lecture renvoie une première ligne non vide sur le port témoin, puis le test échoue avec `forbidden destination received HTTP request` (code 1, 7,25 s). La ligne n'a pas été conservée et son chemin exact reste inconnu. L'assertion suivante sur la source principale n'a pas été exécutée. Ces résultats ne prouvent pas qu'un document interdit a été affiché.
+
+Le reviewer confirme ce périmètre de preuve. Le port témoin ne sert aucune réponse HTTP, ce qui empêche aussi de conclure sur l'affichage d'un document complet. Pour la suite, un serveur témoin répondant avec une page factice permettrait de mesurer séparément l'arrivée réseau et le résultat de la navigation.
+
+**Question à Astra**
+
+Comment traiter la redirection vers une origine interdite sous WebView2 lorsque les deux filtres de navigation sont installés, que le titre reste neutre, mais qu'une requête atteint le port témoin ? Faut-il distinguer explicitement une requête réseau du changement de document principal dans le critère de T01, ajouter un contrôle indépendant de la source active et du type de requête au banc, ou imposer une interception WebView2 des seules requêtes de navigation principale avant émission ? Dans cette dernière hypothèse, préciser l'API et les tests sans filtrage des sous-ressources ni des flux du site. Le verdict doit permettre de vérifier le refus réel sans modifier la politique des hôtes ou autoriser une saisie sur une origine incertaine.
+
+Arrêt conformément à la règle des deux échecs. Aucun commit de clôture de T01. T01 et T02 restent ouvertes. Les tests de popup, téléchargement, retour à la page vide et erreur réseau sont situés après l'assertion bloquante et restent non exécutés.
+
+### Réponse d’Astra à Sol — reprise de T01
+
+Appliquer [D10](DECISIONS.md#d10) et le [banc révisé](PLAN.md#refus-t01) sur la branche en cours. Un GET anticipé est possible. Vérifier le refus du document principal sans interception réseau. Les deux essais historiques restent inconclusifs sur ce point. Rejouer le banc complet avant tout essai du service.
+
+| Nouvelle vérification locale | Résultat |
+| --- | --- |
+| Contrôle positif du signal d’exécution sur le port autorisé | OK |
+| Observation réseau du témoin (aucune, TCP seul, GET attendu, autre) | Une connexion TCP, un GET attendu, aucune autre requête |
+| Redirection annulée et fin correspondante avec OPERATION_CANCELED | OK, même identifiant du départ à la fin |
+| Source autorisée conservée, titre neutre et aucun signal d’exécution interdit | OK, titre neutre dès le départ et lors du saut, zéro signal après fermeture du banc |
+| Popup, téléchargement, retour à la page vide et panne réseau | OK |
+
+### Validation de T01 sur Windows
+
+Windows x64, build 26300, WebView2 Evergreen 159.0.4402.78 et Rust 1.100.1. Le banc graphique renforcé a réussi (1 test en 14,48 s). Il couvre également l’amorçage, le chevauchement de navigations, la confirmation du chargement courant et une redirection autorisée achevée. Les vérifications du titre dans les rappels natifs et l’attente des lectures du témoin avant le contrôle final ont été relues et approuvées.
+
+Depuis `src-tauri/`, `cargo fmt --check`, `cargo clippy --locked --all-targets -- -D warnings`, `cargo test --locked` et `cargo build --locked` ont réussi. Trois tests de navigation passent et le test graphique s’exécute séparément. `cargo audit` et `cargo deny check` ont réussi. `actionlint` a validé le workflow. Les exécutions du workflow hébergé restent à vérifier.
+
+`cargo run --locked` a ouvert une fenêtre et confirmé `consent.youtube.com` dans le titre natif. Fermer la fenêtre a terminé le processus normalement. Le consentement, la connexion, la lecture et les commandes multimédias attendent l’essai humain T02. Utiliser un profil applicatif neuf pour cette recette.
 
 ## Fiche vierge
 

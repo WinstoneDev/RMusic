@@ -1,0 +1,19 @@
+#[cfg(target_os = "windows")]
+mod windows;
+
+#[cfg(target_os = "windows")]
+pub use windows::{install, ACCOUNT_SUPPORTED};
+
+#[cfg(not(target_os = "windows"))]
+pub const ACCOUNT_SUPPORTED: bool = false;
+
+#[cfg(not(target_os = "windows"))]
+pub fn install(
+    window: &tauri::WebviewWindow,
+    _policy: crate::navigation::Policy,
+    ready: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    destination: url::Url,
+) -> tauri::Result<()> {
+    ready.store(true, std::sync::atomic::Ordering::Release);
+    window.navigate(destination)
+}
