@@ -6,9 +6,14 @@ docs/PLAN.md (architecture, tâches), docs/DECISIONS.md (choix et raisons). Lis-
 
 ## Interdits
 - Pas de blocage de publicités, de téléchargement, d'extraction de flux ni de contournement de DRM ou de Premium.
-- Ne jamais lire, stocker ou journaliser cookies et jetons Google.
+- Ne jamais accéder aux cookies ou jetons du site, du navigateur ou de la WebView. Seule exception pour les jetons Google applicatifs ci-dessous.
 - La page distante n'a jamais accès à des commandes Tauri au-delà de la liste définie dans PLAN.md.
 - Pas de logo ni de marque YouTube dans le nom ou l'icône.
+
+## OAuth Google · Accord du responsable (D14)
+- Après validation de J1, seul le client Rust de RMusic peut utiliser un jeton d’accès OAuth émis pour RMusic après consentement dans le navigateur système. Seule portée autorisée : `https://www.googleapis.com/auth/youtube.readonly`. Uniquement pour les lectures YouTube Data API prévues au plan.
+- Mémoire du processus Rust uniquement. Aucun stockage sur disque ou dans un coffre, aucun journal, IPC, passage à la WebView ou aux diagnostics. Ne demander ni accès hors ligne ni renouvellement. Ignorer sans conserver tout jeton de renouvellement reçu.
+- Abandonner le jeton à la déconnexion, à l’expiration, au changement de compte ou à la fermeture. Toute nouvelle session exige une nouvelle autorisation. Voir [D14](docs/DECISIONS.md#d14).
 
 ## Méthode
 - Une tâche = une branche = une petite PR, avec ses tests.

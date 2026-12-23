@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>RMusic T04</title>
+</head>
+<body>
+  <main>
+    <h1>Banc de lecture RMusic</h1>
+    <form action="/selection" method="get" autocomplete="off">
+      <label for="video">Identifiant d’une vidéo publique</label>
+      <input id="video" name="video" required minlength="11" maxlength="11"
+             pattern="[A-Za-z0-9_\-]{11}" spellcheck="false">
+      <button>Ouvrir le lecteur</button>
+    </form>
+    <p>Collez les 11 caractères après <code>v=</code>, puis lancez la lecture dans la fenêtre du lecteur.</p>
+    <p>Fermez le lecteur avant de choisir un autre titre.</p>
+    <p>Pour tester l’arrêt du son, réduisez ou fermez la fenêtre qui affiche la vidéo.</p>
+  </main>
+</body>
+</html>

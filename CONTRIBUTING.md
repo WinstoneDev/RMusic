@@ -48,6 +48,6 @@ Vérifier le graphe effectif, les avis de sécurité, les licences et les source
 
 ## Confidentialité et droits
 
-Le site conserve la responsabilité des comptes, du catalogue, des publicités et de la lecture. Aucun accès aux cookies, jetons, requêtes de médias ou formulaires de connexion. Aucun contournement de l’abonnement ou des protections. En cas de faille, suivre [SECURITY.md](SECURITY.md).
+Le site conserve la responsabilité des comptes, du catalogue, des publicités et de la lecture. Aucun accès aux cookies et jetons du site, aux requêtes de médias ou aux formulaires de connexion. Le jeton OAuth propre à RMusic est limité à la lecture seule en mémoire Rust selon [D14](docs/DECISIONS.md#d14). Aucun contournement de l’abonnement ou des protections. En cas de faille, suivre [SECURITY.md](SECURITY.md).
 
 Proposez uniquement des contributions originales ou compatibles avec la [licence MIT](LICENSE). En soumettant votre travail, vous acceptez sa diffusion sous cette licence. Conservez les mentions requises des tiers. Ne copiez ni le code de YTMDesktop ni les ressources graphiques du service.

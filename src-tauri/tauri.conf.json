@@ -2,10 +2,14 @@
   "productName": "RMusic",
   "version": "0.1.0",
   "identifier": "org.rmusic.prototype",
+  "build": { "frontendDist": "../ui" },
   "app": {
     "windows": [],
     "withGlobalTauri": false,
-    "security": { "capabilities": [] }
+    "security": {
+      "capabilities": [],
+      "csp": "default-src 'none'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'"
+    }
   },
   "bundle": { "active": false, "icon": ["icons/icon.ico", "icons/icon.png"] }
 }

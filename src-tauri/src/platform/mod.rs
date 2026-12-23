@@ -1,6 +1,9 @@
 #[cfg(target_os = "windows")]
 mod windows;
 
+#[cfg(all(windows, feature = "player-bench"))]
+pub(crate) use windows::player::install_player;
+
 #[cfg(target_os = "windows")]
 pub use windows::{install, ACCOUNT_SUPPORTED};
 

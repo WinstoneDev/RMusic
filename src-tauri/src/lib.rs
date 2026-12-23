@@ -1,10 +1,15 @@
 pub mod navigation;
 mod platform;
+#[cfg(feature = "player-bench")]
+pub mod player;
 pub mod window;
 
 #[cfg(target_os = "windows")]
+const IDENTITY_BENCH_NAME: &str = "org.rmusic.identitybench";
+
+#[cfg(target_os = "windows")]
 pub fn has_identity_bench_package() -> bool {
-    platform::current_package_matches("org.rmusic.identitybench", "CN=RMusic Identity Bench")
+    platform::current_package_matches(IDENTITY_BENCH_NAME, "CN=RMusic Identity Bench")
 }
 
 pub fn run() {

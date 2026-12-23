@@ -23,6 +23,9 @@ use windows::{
     },
 };
 
+#[cfg(feature = "player-bench")]
+pub(crate) mod player;
+
 pub const ACCOUNT_SUPPORTED: bool = true;
 
 pub(crate) fn current_package_matches(expected_name: &str, expected_publisher: &str) -> bool {
