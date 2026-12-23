@@ -229,14 +229,24 @@ Sous Windows, le bouton de connexion lance le navigateur système depuis l’ada
 
 L’ouverture dans une WebView, un secret intégré au binaire et le renouvellement des jetons ont été écartés. Le parcours réel Google sera validé lors de la recette Windows du Studio.
 
-<a id="d15"></a>
-## D15 — Pont de session YouTube Music en coulisses
+<a id="d19"></a>
+## D19 · Pont de session YouTube Music en coulisses *(suspendue par D20)*
 
-À la demande du responsable (utilisateur abonné YouTube Music Premium), RMusic peut désormais piloter le client web officiel `music.youtube.com` chargé dans une WebView dédiée (`ytm-player`) et masquée après connexion :
+> **Statut (0.1.9.0)** : développement **suspendu** par la décision [D20](#d20) (choix produit `1A`). La WebView masquée n’est pas retenue comme base de distribution publique tant que sa conformité aux règles des services API YouTube n’est pas établie. Le code reste temporairement dans le dépôt à titre de référence historique avant le basculement vers un lecteur officiel visible.
 
-- **Profil persistant isolé** (`ytm-session-webview` dans le dossier local applicatif). L’utilisateur s’authentifie directement sur la page officielle de Google via le bouton « Session YouTube Music ». Fermer cette fenêtre la masque sans interrompre la session ni la lecture.
+À la demande du responsable (utilisateur abonné YouTube Music Premium), RMusic a expérimenté le pilotage du client web officiel `music.youtube.com` chargé dans une WebView dédiée (`ytm-player`) et masquée après connexion :
+
+- **Profil persistant isolé** (`ytm-session-webview` dans le dossier local applicatif). L’utilisateur s’authentifie directement sur la page officielle de Google. Fermer cette fenêtre la masque sans interrompre la session ni la lecture.
 - **Aucune lecture de cookies, stockage ou jeton** : les scripts fixes de `src-tauri/src/ytm.rs` ne lisent que `#movie_player`, `navigator.mediaSession` et le booléen `ytcfg.get('LOGGED_IN')`. Aucune chaîne issue de l’interface ou de la page n’est injectée dans un script.
 - **Navigation fermée et aucune capability IPC** : `ytm-player` n’accepte qu’une liste blanche explicite d’hôtes officiels (`music.youtube.com`, `www.youtube.com`, `m.youtube.com`, `accounts.youtube.com`, `consent.youtube.com`, `accounts.google.com`, `consent.google.com`, `gds.google.com`, `www.google.com`, `accounts.google.<tld>`), refuse les nouvelles fenêtres et téléchargements, et n’a accès à aucune commande Tauri.
 - **Échange de données validé côté Rust** : les instantanés retournés par la page sont bornés (32 Kio), typés, tronqués et leurs pochettes sont téléchargées par `ThumbnailFetcher` en `data:` URI validées par octets magiques pour préserver la CSP stricte.
-- **Capacités honnêtes** : lecture/pause, précédent/suivant, seek, volume/sourdine, lecture en arrière-plan et pochettes sont activés pour YouTube Music. Aléatoire, répétition et paroles restent désactivés tant qu’ils ne sont pas branchés de manière fiable.
-- **Risque assumé** : le pilotage d’une session web en arrière-plan est une zone grise vis-à-vis des conditions d’utilisation de Google et peut casser si la structure de `music.youtube.com` évolue. Aucune protection, DRM ou publicité n’est contournée ni bloquée.
+- **Risque identifié** : le pilotage d’une session web en arrière-plan est contraire à la restriction de lecture hors écran des règles YouTube API et peut casser si la structure de `music.youtube.com` évolue.
+
+<a id="d20"></a>
+## D20 · Orientation produit 0.1.9.0 (1A, 2A, 3B)
+
+À la suite de l’audit complet de `0.1.8.1` (`d605a7f`), le responsable fixe trois décisions directrices consignées dans [ROADMAP.md](ROADMAP.md) :
+
+1. **1A — Lecture YouTube officielle visible** : la distribution publique repose sur un lecteur officiel visible et conforme. Le développement de la WebView YouTube Music masquée ([D19](#d19)) est suspendu.
+2. **2A — Recentrage hors audio local** : la page Musique locale et les imports de fichiers/dossiers sont retirés de l’expérience principale (Jalon 2). Le moteur audio local reste temporairement gelé dans Git.
+3. **3B — Règle OAuth [D14](#d14) différée** : le jeton `youtube.readonly` reste strictement en mémoire Rust pour l’instant. La distinction UX entre autorisation API et session du site sera clarifiée au Jalon 3, et toute évolution de la persistance OAuth fera l’objet d’une décision explicite ultérieure.
