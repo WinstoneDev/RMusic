@@ -16,10 +16,60 @@ use webview2_com::{
 };
 use windows::{
     core::{Interface, BOOL, HSTRING, PWSTR},
-    Win32::{Foundation::HWND, UI::WindowsAndMessaging::SetWindowTextW},
+    Win32::{
+        Foundation::{ERROR_INSUFFICIENT_BUFFER, ERROR_SUCCESS, HWND},
+        Storage::Packaging::Appx::{GetCurrentPackageId, PACKAGE_ID},
+        UI::WindowsAndMessaging::SetWindowTextW,
+    },
 };
 
 pub const ACCOUNT_SUPPORTED: bool = true;
+
+pub(crate) fn current_package_matches(expected_name: &str, expected_publisher: &str) -> bool {
+    let mut bytes = 0;
+    // SAFETY: this call only asks Windows for the required size.
+    if unsafe { GetCurrentPackageId(&mut bytes, None) } != ERROR_INSUFFICIENT_BUFFER
+        || (bytes as usize) < std::mem::size_of::<PACKAGE_ID>()
+    {
+        return false;
+    }
+
+    // PACKAGE_ID provides the alignment required by the returned header.
+    let mut buffer =
+        vec![PACKAGE_ID::default(); (bytes as usize).div_ceil(std::mem::size_of::<PACKAGE_ID>())];
+    // SAFETY: the aligned buffer holds at least bytes bytes. A successful call
+    // returns a header whose strings remain valid while the buffer is alive.
+    unsafe {
+        if GetCurrentPackageId(&mut bytes, Some(buffer.as_mut_ptr().cast())) != ERROR_SUCCESS {
+            return false;
+        }
+        let package = &buffer[0];
+        let name = package.name;
+        let publisher = package.publisher;
+        if name.is_null() || publisher.is_null() {
+            return false;
+        }
+        match (name.to_string(), publisher.to_string()) {
+            (Ok(name), Ok(publisher)) => {
+                identity_matches((&name, &publisher), (expected_name, expected_publisher))
+            }
+            _ => false,
+        }
+    }
+}
+
+fn identity_matches(actual: (&str, &str), expected: (&str, &str)) -> bool {
+    actual == expected
+}
+
+#[cfg(test)]
+#[test]
+fn package_identity_requires_both_fields() {
+    let expected = ("org.rmusic.test", "CN=Test");
+    assert!(identity_matches(expected, expected));
+    assert!(!identity_matches(("org.other.test", "CN=Test"), expected));
+    assert!(!identity_matches(("org.rmusic.test", "CN=Other"), expected));
+}
 
 struct Subscriptions {
     view: ICoreWebView2,

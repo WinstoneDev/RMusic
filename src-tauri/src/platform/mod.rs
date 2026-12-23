@@ -4,6 +4,9 @@ mod windows;
 #[cfg(target_os = "windows")]
 pub use windows::{install, ACCOUNT_SUPPORTED};
 
+#[cfg(target_os = "windows")]
+pub(crate) use windows::current_package_matches;
+
 #[cfg(not(target_os = "windows"))]
 pub const ACCOUNT_SUPPORTED: bool = false;
 

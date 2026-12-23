@@ -122,6 +122,10 @@ Le responsable a donné le feu vert pour ce banc de faisabilité sur la recherch
 | T03 | Comparer séparément une liste enregistrée appartenant à un tiers et les autres types indispensables au testeur. | Le testeur indique avoir retrouvé la liste recherchée. Les 35 entrées de la réponse fournie ont toutes le même identifiant de chaîne propriétaire. Le retour d’une liste appartenant à un tiers reste indéterminé. Le testeur juge cette liste facultative. |
 | T03 | Vérifier séparément le quota du projet de test dans Google Cloud Console. | Vérifié dans le projet dédié RMusic après activation de YouTube Data API v3. La console affiche 100 appels `search.list` par jour et 10 000 unités par jour dans le quota général, tous deux à 0 % d’utilisation au relevé. Ces valeurs correspondent aux [quotas par défaut documentés par Google](https://developers.google.com/youtube/data/determine_quota_cost). Les essais de catalogue et de playlists ont été réalisés séparément dans Google APIs Explorer. |
 
+### T04a · Recette Windows validée
+
+Windows 11 Famille, build 26300, WebView2 159.0.4402.78. Le binaire issu de la préparation du MSIX signé x64, identique à celui du paquet, affiche « Identité refusée » au lancement direct. Les tests Rust couvrent les divergences du nom et de l’éditeur. Après accord du testeur et ajout temporaire du certificat public, SignTool a vérifié la signature et le MSIX a été installé dans la session courante. Le lancement depuis Démarrer a affiché « Identité conforme », vérifié par le testeur et par Sol. Après l’essai, aucun processus du banc ne reste actif et le paquet ainsi que la confiance temporaire ont été retirés. T04a valide l’identité effective du processus. La lecture reste à tester en T04. [Recette du banc](tests/player.md)
+
 ## Fiche vierge
 
 | Contexte | Valeur |
