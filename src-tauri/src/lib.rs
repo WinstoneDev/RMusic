@@ -1,11 +1,16 @@
 pub mod api;
+pub mod audio_engine;
 pub mod auth;
 pub mod commands;
 pub mod https;
+pub mod local_commands;
+pub mod local_library;
+pub mod lyrics;
 pub mod navigation;
 mod oauth;
 mod platform;
 pub mod player;
+pub mod provider;
 pub mod window;
 
 #[cfg(target_os = "windows")]
@@ -21,6 +26,7 @@ pub fn run() {
 
     let result = tauri::Builder::default()
         .manage(commands::StudioState::new())
+        .manage(local_commands::LocalAudioState::new())
         .invoke_handler(tauri::generate_handler![
             commands::connect,
             commands::disconnect,
@@ -30,22 +36,46 @@ pub fn run() {
             commands::select,
             commands::resize_player,
             commands::close_player,
+            local_commands::provider_capabilities,
+            local_commands::local_import_files,
+            local_commands::local_import_folder,
+            local_commands::local_library,
+            local_commands::local_remove_track,
+            local_commands::local_history,
+            local_commands::local_lyrics,
+            local_commands::player_state,
+            local_commands::player_control,
+            local_commands::player_load_local,
+            local_commands::player_set_queue,
+            local_commands::player_resume_state,
         ])
         .setup(|app| {
             window::open_studio(app.handle())?;
+            #[cfg(target_os = "windows")]
+            if let Some(studio) = app.get_webview_window(commands::STUDIO_WINDOW_LABEL) {
+                if let Ok(hwnd) = studio.hwnd() {
+                    app.state::<local_commands::LocalAudioState>()
+                        .attach_media_controls(hwnd.0 as isize);
+                }
+            }
             Ok(())
         })
         .on_window_event(|window, event| {
             if window.label() == commands::STUDIO_WINDOW_LABEL {
                 match event {
                     tauri::WindowEvent::CloseRequested { .. } => {
+                        window
+                            .state::<local_commands::LocalAudioState>()
+                            .save_resume();
                         player::close_studio_player(window.app_handle());
                     }
                     tauri::WindowEvent::Destroyed => {
+                        window.state::<local_commands::LocalAudioState>().shutdown();
                         player::close_studio_player(window.app_handle());
                         let _ = window.state::<commands::StudioState>().shutdown();
                     }
                     tauri::WindowEvent::Resized(_) if window.is_minimized().unwrap_or(false) => {
+                        // Background playback remains active for local audio; only close the YouTube embedded surface.
                         player::close_studio_player(window.app_handle());
                         let _ = window.state::<commands::StudioState>().close_player();
                     }
@@ -64,6 +94,7 @@ pub fn run() {
     match result {
         Ok(app) => app.run(|handle, event| {
             if matches!(event, tauri::RunEvent::Exit) {
+                handle.state::<local_commands::LocalAudioState>().shutdown();
                 player::close_studio_player(handle);
                 let _ = handle.state::<commands::StudioState>().shutdown();
             }

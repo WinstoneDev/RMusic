@@ -581,7 +581,7 @@ impl StudioState {
     }
 }
 
-fn validate_tauri_caller(
+pub(crate) fn validate_tauri_caller(
     webview: &tauri::Webview,
     request: &tauri::ipc::Request<'_>,
 ) -> Result<(), &'static str> {
@@ -607,7 +607,7 @@ fn validate_tauri_caller(
     Ok(())
 }
 
-fn parse_request_body<T: serde::de::DeserializeOwned>(
+pub(crate) fn parse_request_body<T: serde::de::DeserializeOwned>(
     request: &tauri::ipc::Request<'_>,
 ) -> Result<T, &'static str> {
     match request.body() {

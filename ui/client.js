@@ -259,5 +259,128 @@ export function createStudioClient(options = {}) {
       const response = await call("close_player", {});
       return sanitizeStatus(response, "closed");
     },
+
+    async providerCapabilities() {
+      return await call("provider_capabilities", {});
+    },
+
+    async localImportFiles() {
+      const response = await call("local_import_files", {});
+      return sanitizeImportResponse(response);
+    },
+
+    async localImportFolder() {
+      const response = await call("local_import_folder", {});
+      return sanitizeImportResponse(response);
+    },
+
+    async localLibrary(query = null) {
+      const payload = typeof query === "string" && query.trim().length > 0 ? { query: query.trim() } : {};
+      const response = await call("local_library", payload);
+      return Array.isArray(response) ? response.map(sanitizeUnifiedTrack).filter(Boolean) : [];
+    },
+
+    async localRemoveTrack(trackRef) {
+      if (!isValidRef(trackRef)) {
+        throw makeClientError("invalid");
+      }
+      return await call("local_remove_track", { trackRef });
+    },
+
+    async localHistory() {
+      const response = await call("local_history", {});
+      return Array.isArray(response) ? response.slice(0, 200) : [];
+    },
+
+    async localLyrics(trackRef) {
+      if (!isValidRef(trackRef)) {
+        throw makeClientError("invalid");
+      }
+      return await call("local_lyrics", { trackRef });
+    },
+
+    async playerState() {
+      return await call("player_state", {});
+    },
+
+    async playerControl(action, value = null) {
+      const payload = value === null || value === undefined ? { action } : { action, value };
+      return await call("player_control", payload);
+    },
+
+    async playerLoadLocal(trackRef, queueRefs = null, startMs = 0, autoplay = true) {
+      if (!isValidRef(trackRef)) {
+        throw makeClientError("invalid");
+      }
+      const payload = { trackRef, startMs, autoplay };
+      if (Array.isArray(queueRefs)) {
+        payload.queueRefs = queueRefs.filter(isValidRef);
+      }
+      return await call("player_load_local", payload);
+    },
+
+    async playerSetQueue(queueRefs, activeIndex = null) {
+      const payload = {
+        queueRefs: Array.isArray(queueRefs) ? queueRefs.filter(isValidRef) : [],
+        activeIndex: typeof activeIndex === "number" ? activeIndex : null,
+      };
+      return await call("player_set_queue", payload);
+    },
+
+    async playerResumeState() {
+      return await call("player_resume_state", {});
+    },
   });
+}
+
+function sanitizeUnifiedTrack(raw) {
+  if (!raw || typeof raw !== "object" || !isValidRef(raw.trackRef)) {
+    return null;
+  }
+  const title = typeof raw.title === "string" ? raw.title.slice(0, 512) : "";
+  const artist = typeof raw.artist === "string" ? raw.artist.slice(0, 512) : "";
+  const album = typeof raw.album === "string" ? raw.album.slice(0, 512) : "";
+  const durationMs = Number.isFinite(raw.durationMs) && raw.durationMs >= 0 ? raw.durationMs : 0;
+  const thumbnail = sanitizeThumbnail(raw.thumbnail);
+  const availability = raw.availability === "unavailable" ? "unavailable" : "candidate";
+  const format = typeof raw.format === "string" ? raw.format.slice(0, 16) : null;
+  return Object.freeze({
+    trackRef: raw.trackRef,
+    provider: raw.provider === "youtube_music" ? "youtube_music" : "local",
+    title,
+    channel: artist,
+    artist,
+    album,
+    durationMs,
+    duration: formatDuration(durationMs),
+    availability,
+    hasLyrics: Boolean(raw.hasLyrics),
+    format,
+    ...(thumbnail ? { thumbnail } : {}),
+  });
+}
+
+function sanitizeImportResponse(raw) {
+  const summary =
+    raw && raw.summary && typeof raw.summary === "object"
+      ? {
+          added: Number(raw.summary.added) || 0,
+          updated: Number(raw.summary.updated) || 0,
+          skipped: Number(raw.summary.skipped) || 0,
+          total: Number(raw.summary.total) || 0,
+        }
+      : { added: 0, updated: 0, skipped: 0, total: 0 };
+  const tracks =
+    raw && Array.isArray(raw.tracks) ? raw.tracks.map(sanitizeUnifiedTrack).filter(Boolean) : [];
+  return { summary, tracks };
+}
+
+export function formatDuration(ms) {
+  if (!Number.isFinite(ms) || ms <= 0) {
+    return "--:--";
+  }
+  const totalSec = Math.floor(ms / 1000);
+  const minutes = Math.floor(totalSec / 60);
+  const seconds = totalSec % 60;
+  return `${minutes}:${String(seconds).padStart(2, "0")}`;
 }

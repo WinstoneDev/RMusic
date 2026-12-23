@@ -21,6 +21,35 @@ pub(crate) fn current_package_name() -> Option<String> {
 }
 
 #[cfg(target_os = "windows")]
+pub(crate) use windows::media_controls::{MediaAction, WindowsMediaControls};
+
+#[cfg(not(target_os = "windows"))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum MediaAction {
+    Play,
+    Pause,
+    Next,
+    Previous,
+}
+
+#[cfg(not(target_os = "windows"))]
+pub(crate) struct WindowsMediaControls;
+
+#[cfg(not(target_os = "windows"))]
+impl WindowsMediaControls {
+    pub(crate) fn attach(
+        _hwnd_raw: isize,
+        _on_action: std::sync::Arc<dyn Fn(MediaAction) + Send + Sync + 'static>,
+    ) -> Option<Self> {
+        None
+    }
+
+    pub(crate) fn update_metadata(&self, _title: &str, _artist: &str, _album: &str) {}
+
+    pub(crate) fn update_status(&self, _status: crate::provider::PlaybackStatus) {}
+}
+
+#[cfg(target_os = "windows")]
 pub(crate) use windows::open_system_browser;
 
 #[cfg(not(target_os = "windows"))]
