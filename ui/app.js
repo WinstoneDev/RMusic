@@ -1289,11 +1289,66 @@ function mountStudioUi() {
     clearChildren(els.catalogBody);
     els.catalogHeading.textContent = "Accueil";
     const plSnap = playlists.getSnapshot();
-    const totalItems = plSnap.playlists.length + uiState.localHistory.length;
-    els.catalogCount.textContent = String(totalItems);
-    els.catalogPanel.setAttribute("aria-busy", "false");
+    const activeTrack = uiState.localTrack || snapshot.selectedTrack;
+    const totalItems = plSnap.playlists.length + uiState.localHistory.length + (activeTrack ? 1 : 0);
+    els.catalogCount.textContent = totalItems > 0 ? String(totalItems) : "";
+    els.catalogPanel.setAttribute("aria-busy", plSnap.loadingLists ? "true" : "false");
     if (els.catalogQueueAll) {
       els.catalogQueueAll.hidden = true;
+    }
+
+    const hour = new Date().getHours();
+    const greeting = hour >= 18 || hour < 5 ? "Bonsoir" : "Bonjour";
+    const hero = el("div", "home-hero");
+    const heroCopy = el("div", "home-hero-copy");
+    heroCopy.appendChild(el("h3", "home-hero-title", greeting));
+    heroCopy.appendChild(
+      el(
+        "p",
+        "home-hero-sub",
+        snapshot.connected
+          ? plSnap.loadingLists
+            ? "Chargement automatique de vos playlists…"
+            : "Retrouvez vos playlists et reprenez votre écoute."
+          : "Connectez-vous pour retrouver vos playlists et explorer votre musique."
+      )
+    );
+    hero.appendChild(heroCopy);
+    const exploreBtn = el("button", "btn-header-action home-hero-action", "Explorer");
+    exploreBtn.type = "button";
+    exploreBtn.addEventListener("click", () => {
+      uiState.source = "youtube";
+      syncSourceNav();
+      els.searchInput.focus();
+    });
+    hero.appendChild(exploreBtn);
+    els.catalogBody.appendChild(hero);
+
+    if (activeTrack) {
+      const section = el("section", "home-section");
+      section.appendChild(el("h3", "home-section-title", "Reprendre l’écoute"));
+      const resumeBtn = el("button", "home-resume-card");
+      resumeBtn.type = "button";
+      const thumb = createThumb(activeTrack.thumbnail, "thumb-home-resume");
+      if (thumb) {
+        resumeBtn.appendChild(thumb);
+      } else {
+        const placeholder = el("span", "home-resume-placeholder");
+        placeholder.appendChild(createPlaylistIcon());
+        resumeBtn.appendChild(placeholder);
+      }
+      const meta = el("div", "home-resume-meta");
+      meta.appendChild(el("span", "home-resume-title", activeTrack.title));
+      if (activeTrack.channel || activeTrack.artist) {
+        meta.appendChild(el("span", "home-resume-sub", activeTrack.channel || activeTrack.artist));
+      }
+      resumeBtn.appendChild(meta);
+      resumeBtn.appendChild(el("span", "home-resume-cta", "Écoute"));
+      resumeBtn.addEventListener("click", () => {
+        setView("listening");
+      });
+      section.appendChild(resumeBtn);
+      els.catalogBody.appendChild(section);
     }
 
     if (plSnap.playlists.length > 0) {
@@ -1352,13 +1407,13 @@ function mountStudioUi() {
       els.catalogBody.appendChild(section);
     }
 
-    if (totalItems === 0) {
+    if (totalItems === 0 && !plSnap.loadingLists) {
       els.catalogBody.appendChild(
         createStateCard(
           snapshot.connected ? "Aucune playlist chargée" : "Bienvenue dans RMusic",
           snapshot.connected
-            ? "Utilisez la recherche pour explorer votre catalogue ou chargez vos playlists."
-            : "Connectez-vous pour retrouver vos playlists et explorer votre musique.",
+            ? "Utilisez la barre de recherche pour trouver des titres."
+            : "Connectez-vous pour retrouver vos playlists automatiquement.",
           snapshot.connected ? "Explorer" : "Se connecter",
           snapshot.connected
             ? () => {
