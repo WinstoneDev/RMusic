@@ -10,8 +10,8 @@ RMusic est une application musicale desktop centrée sur la découverte, la bibl
 | Jalon | Version | Objectif | Statut |
 | --- | --- | --- | --- |
 | **1 — Stabilisation** | `0.1.9.0` | Corriger la CI (`rustfmt`), réconcilier la doc (`D19`/`D20`), geler la WebView masquée, documenter et couvrir le défaut de file `handleManualNext`. | Fait (`1be51ad`) |
-| **2 — Recentrage produit** | `0.2.0.0` | Retirer la musique locale de l’UI principale (gelée en Git), démarrer sur `Accueil`, simplifier la navigation, retirer le réglage trompeur de qualité audio (`tiny/medium/large/hd720`), amorcer le découpage de `ui/app.js`. | En cours |
-| **3 — Connexion & bibliothèque auto** | `0.2.1.0` | Séparer clairement les états OAuth API et session du site, charger les playlists automatiquement dès la connexion, réduire les messages techniques. | À faire |
+| **2 — Recentrage produit** | `0.2.0.0` | Retirer la musique locale de l’UI principale (gelée en Git), démarrer sur `Accueil`, simplifier la navigation, retirer le réglage trompeur de qualité audio (`tiny/medium/large/hd720`), amorcer le découpage de `ui/app.js`. | Fait (`f0b16e2`) |
+| **3 — Connexion & bibliothèque auto** | `0.2.1.0` | Séparer clairement les états OAuth API et session du site, charger les playlists automatiquement dès la connexion, réduire les messages techniques. | En cours |
 | **4 — Contrôleur de lecture & file unique** | `0.2.2.0` | Extraire un `PlaybackController` indépendant du catalogue, unifier la file d’attente, confirmer les transitions de piste et corriger `handleManualNext` / erreurs de commande. | À faire |
 | **5 — Nouvel Accueil musical** | `0.2.3.0` | Composer un accueil utile (reprise, playlists, favoris/sélections RMusic), extraire un historique indépendant du moteur local. | À faire |
 | **6 — Artistes, albums & enrichissement** | `0.2.4.0` | Intégrer une source de métadonnées autorisée (ex. TheAudioDB) avec cache borné, validation des images et CSP inchangée. | À faire |
