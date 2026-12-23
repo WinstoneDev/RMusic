@@ -238,9 +238,7 @@ impl YtmSession {
 
     pub fn prewarm(&self, app: &AppHandle) {
         self.ensure_settings_loaded(app);
-        if self.ensure_window(app, false, None).is_ok() {
-            self.trigger_poll(app);
-        }
+        let _ = self.ensure_window(app, false, None);
     }
 
     pub fn open_login(&self, app: &AppHandle) -> Result<(), &'static str> {

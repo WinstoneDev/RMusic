@@ -58,15 +58,24 @@ pub fn run() {
             local_commands::player_resume_state,
         ])
         .setup(|app| {
-            window::open_studio(app.handle())?;
-            app.state::<ytm_session::YtmSession>().prewarm(app.handle());
+            let studio = window::open_studio(app.handle())?;
+            let _ = studio.show();
+            let _ = studio.set_focus();
             #[cfg(target_os = "windows")]
-            if let Some(studio) = app.get_webview_window(commands::STUDIO_WINDOW_LABEL) {
-                if let Ok(hwnd) = studio.hwnd() {
-                    app.state::<local_commands::LocalAudioState>()
-                        .attach_media_controls(hwnd.0 as isize);
-                }
+            if let Ok(hwnd) = studio.hwnd() {
+                app.state::<local_commands::LocalAudioState>()
+                    .attach_media_controls(hwnd.0 as isize);
             }
+            let app_handle = app.handle().clone();
+            std::thread::spawn(move || {
+                std::thread::sleep(std::time::Duration::from_millis(900));
+                let handle = app_handle.clone();
+                let _ = app_handle.run_on_main_thread(move || {
+                    handle
+                        .state::<ytm_session::YtmSession>()
+                        .prewarm(&handle);
+                });
+            });
             Ok(())
         })
         .on_window_event(|window, event| {
