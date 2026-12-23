@@ -1,6 +1,6 @@
 # Plan de réalisation
 
-> **Risque bloquant.** Google peut refuser la connexion intégrée, y compris dans WebView2. Même connecté, le site peut refuser de lire un titre. Aucun essai n’a encore été effectué. **Commencer par J0 uniquement.** Voir les [preuves et limites](DECISIONS.md#connexion).
+> **Résultat de J0 sous Windows.** La lecture invitée est validée. Le retour immédiat après connexion a bloqué, puis le compte et la bibliothèque sont redevenus accessibles après relance. **J1 reste suspendu** en attendant la révision du périmètre produit. Voir la [fiche d’essai](ESSAI.md).
 
 <a id="prototype"></a>
 
@@ -140,7 +140,7 @@ Le coordinateur seul met à jour `docs/PLAN.md` et, si nécessaire, `CHANGELOG.m
 | Tâche et plafond | Fichiers à créer ou toucher | Dépendances | Critère d’acceptation vérifiable | Parallèle |
 | --- | --- | --- | --- | --- |
 | [x] T01 · Fenêtre d’essai, 4 h | `S/{Cargo.toml,Cargo.lock,build.rs,tauri.conf.json,deny.toml,icons/icon.ico,icons/icon.png}`, `R/{main,lib,window,navigation}.rs`, `R/platform/{mod,windows}.rs`, `S/tests/{navigation,webview}.rs`, `docs/ESSAI.md`, `.github/workflows/ci.yml` | Aucune | `cargo run --locked` depuis `S/` ouvre une seule vue distante. Hôte actif lisible dans un titre natif contrôlé par Rust. Tester hôte légitime, faux suffixe, HTTP, popup et téléchargement. Exécuter le banc minimal ci-dessous et consigner les résultats avant T02. Aucun droit distant. Remplacer le mode documentaire de CI par l’obligation du manifeste et du verrou. | — |
-| [ ] T02 · Essai humain, 4 h | `docs/ESSAI.md` | T01, poste Windows et testeur | Remplir la fiche, noter les échecs et le verdict selon J0. Une case non testée ne compte jamais comme réussite. Arrêt obligatoire à la fin de la journée. | — |
+| [x] T02 · Essai humain, 4 h | `docs/ESSAI.md` | T01, poste Windows et testeur | Remplir la fiche, noter les échecs et le verdict selon J0. Une case non testée ne compte jamais comme réussite. Arrêt obligatoire à la fin de la journée. | — |
 
 ### J1 · Conteneur Windows utilisable
 
