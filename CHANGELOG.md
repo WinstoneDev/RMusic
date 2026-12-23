@@ -2,6 +2,11 @@
 
 ## Non publié
 
+### 0.2.4.0 — Jalon 6 · Enrichissement métadonnées TheAudioDB
+- Ajout de `src-tauri/src/metadata.rs` : client lecture seule HTTPS (redirections et proxy auto désactivés, aucun jeton Google transmis, corps borné à 256 Kio, cache mémoire borné à 128 entrées).
+- Normalisation des suffixes YouTube (`- Topic`, `Official`, `VEVO`, parenthèses), correspondance stricte du nom d’artiste (rejet des associations ambiguës) et allowlist fermée des hôtes d’images (`www.theaudiodb.com`, `r2.theaudiodb.com`).
+- Tests unitaires hors ligne couvrant la normalisation, l’allowlist, la validation stricte et les réponses malformées/surdimensionnées.
+
 ### 0.2.3.0 — Jalon 5 · Nouvel Accueil musical
 - En-tête d’accueil sobre (`Bonjour` / `Bonsoir`) avec raccourci direct `Explorer` (`ui/app.js`, `ui/styles.css`).
 - Section `Reprendre l’écoute` (1 clic vers la vue `Écoute`, sans recharger le morceau courant).
