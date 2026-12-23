@@ -354,12 +354,23 @@ fn handle_callback(mut stream: TcpStream, expected_state: &str) -> Result<String
     stream
         .set_read_timeout(Some(Duration::from_secs(2)))
         .map_err(|_| AuthError::Io)?;
-    let reader = BufReader::new(&stream);
+    let mut reader = BufReader::new(&stream);
     let mut line = String::new();
-    let read = reader
+    let read = (&mut reader)
         .take(MAX_REQUEST_LINE_BYTES as u64 + 1)
         .read_line(&mut line)
         .map_err(|_| AuthError::Io)?;
+    // Drain request headers (capped) so Windows closes cleanly without TCP RST.
+    let mut header = String::new();
+    for _ in 0..32 {
+        header.clear();
+        match (&mut reader).take(1024).read_line(&mut header) {
+            Ok(0) | Err(_) => break,
+            Ok(_) if header == "\r\n" || header == "\n" => break,
+            Ok(_) => {}
+        }
+    }
+    drop(reader);
     if read == 0 || line.len() > MAX_REQUEST_LINE_BYTES {
         respond(&mut stream, "400 Bad Request", "Requête invalide.");
         return Err(AuthError::InvalidResponse);

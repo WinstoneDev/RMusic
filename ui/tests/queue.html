@@ -1,0 +1,332 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>RMusic — Tests de la file de séance (T09)</title>
+  <style>
+    :root {
+      --bg: #0f1318;
+      --panel: #19202a;
+      --border: #2c384a;
+      --text: #eef2f6;
+      --muted: #a5b1c2;
+      --ok: #34d399;
+      --fail: #f87171;
+      --warn: #fbbf24;
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      padding: 20px;
+      background: var(--bg);
+      color: var(--text);
+      font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+      font-size: 14px;
+      line-height: 1.5;
+    }
+
+    h1 {
+      margin: 0 0 6px;
+      font-size: 20px;
+    }
+
+    .intro {
+      margin: 0 0 18px;
+      color: var(--muted);
+    }
+
+    .summary-bar {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      padding: 12px 14px;
+      margin-bottom: 18px;
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      flex-wrap: wrap;
+    }
+
+    button {
+      height: 34px;
+      padding: 0 14px;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      background: var(--bg);
+      color: var(--text);
+      font: inherit;
+      font-weight: 600;
+      cursor: pointer;
+    }
+
+    button:hover {
+      border-color: var(--ok);
+    }
+
+    .badge-ok { color: var(--ok); font-weight: 700; }
+    .badge-fail { color: var(--fail); font-weight: 700; }
+    .badge-warn { color: var(--warn); font-weight: 700; }
+
+    .results {
+      list-style: none;
+      margin: 0;
+      padding: 14px;
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      font-size: 13px;
+    }
+
+    .status-ok { color: var(--ok); }
+    .status-fail { color: var(--fail); }
+  </style>
+</head>
+<body>
+  <h1>RMusic · Tests autonomes de la file de séance (T09)</h1>
+  <p class="intro">
+    Vérifie localement en mémoire (données fictives, sans réseau ni stockage persistant)
+    le module <code>../queue.js</code> : ajout, doublons, immutabilité, déplacements,
+    groupes, notes bornées à 512 caractères, suppression et <code>clear()</code>.
+  </p>
+
+  <div class="summary-bar">
+    <button id="rerun-btn" type="button">Relancer les tests</button>
+    <span id="summary" class="badge-warn">Exécution en cours…</span>
+  </div>
+
+  <ul id="results" class="results"></ul>
+
+  <script type="module">
+    import { createSessionQueue, MAX_NOTE_LENGTH } from "../queue.js";
+
+    const resultsEl = document.getElementById("results");
+    const summaryEl = document.getElementById("summary");
+    const rerunBtn = document.getElementById("rerun-btn");
+
+    function assert(condition, message) {
+      if (!condition) {
+        throw new Error(message);
+      }
+    }
+
+    function clearEl(node) {
+      while (node.firstChild) {
+        node.removeChild(node.firstChild);
+      }
+    }
+
+    function runTests() {
+      const storageBefore = {
+        local: window.localStorage.length,
+        session: window.sessionStorage.length
+      };
+
+      const tests = [
+        ["Ajout de pistes fictives et snapshot initial", () => {
+          const q = createSessionQueue();
+          assert(q.snapshot().entries.length === 0, "La file doit démarrer vide");
+          assert(q.snapshot().groups.length === 0, "Aucun groupe au départ");
+
+          const e1 = q.add({ trackRef: "mock-trk-101", title: "Nocturne du port", channel: "Camille Laurent" });
+          const e2 = q.add({ trackRef: "mock-trk-102", title: "Signal analogique", channel: "Atelier Boréal" });
+
+          const snap = q.snapshot();
+          assert(snap.entries.length === 2, "Deux entrées attendues");
+          assert(e1.entryId !== e2.entryId, "Chaque entrée a un identifiant unique");
+          assert(snap.entries[0].track.trackRef === "mock-trk-101", "Ordre d'ajout préservé");
+          assert(snap.entries[0].groupId === null, "Groupe par défaut null");
+          assert(snap.entries[0].note === "", "Note vide par défaut");
+        }],
+
+        ["Préservation des doublons", () => {
+          const q = createSessionQueue();
+          const source = { trackRef: "mock-trk-201", title: "Cadence claire", channel: "Ensemble Ardoise" };
+          const a = q.add(source);
+          const b = q.add(source);
+
+          const snap = q.snapshot();
+          assert(snap.entries.length === 2, "Les doublons doivent être conservés");
+          assert(a.entryId !== b.entryId, "Deux doublons ont des entryId distincts");
+          assert(q.remove(a.entryId) === true, "Suppression du premier doublon");
+          assert(q.snapshot().entries.length === 1, "Le second doublon reste présent");
+          assert(q.snapshot().entries[0].entryId === b.entryId, "Le bon doublon est conservé");
+        }],
+
+        ["Immutabilité de la source et des snapshots", () => {
+          const q = createSessionQueue();
+          const source = {
+            trackRef: "mock-trk-301",
+            title: "Corde à vide",
+            channel: "Julien Delacroix",
+            meta: { tags: ["maquette"] }
+          };
+          const sourceCopy = JSON.stringify(source);
+
+          const added = q.add(source);
+          source.title = "Modifié après coup";
+          source.meta.tags.push("altéré");
+
+          assert(q.snapshot().entries[0].track.title === "Corde à vide", "Mutation source isolée");
+          assert(q.snapshot().entries[0].track.meta.tags.length === 1, "Sous-objet source isolé");
+          assert(Object.isFrozen(added), "Entrée retournée gelée");
+          assert(Object.isFrozen(q.snapshot()), "Snapshot gelé");
+          assert(Object.isFrozen(q.snapshot().entries), "Liste entries gelée");
+          assert(Object.isFrozen(q.snapshot().entries[0].track), "Objet track gelé");
+
+          let threw = false;
+          try {
+            q.snapshot().entries[0].track.title = "Tentative";
+          } catch (_err) {
+            threw = true;
+          }
+          assert(threw, "Écriture sur snapshot refusée en mode strict");
+          assert(sourceCopy.includes("Corde à vide"), "Source d'origine intacte avant mutation externe");
+        }],
+
+        ["Déplacements globaux (moveUp, moveDown, move et bornes)", () => {
+          const q = createSessionQueue();
+          const e1 = q.add({ trackRef: "mock-trk-1", title: "A" });
+          const e2 = q.add({ trackRef: "mock-trk-2", title: "B" });
+          const e3 = q.add({ trackRef: "mock-trk-3", title: "C" });
+
+          assert(q.moveUp(e1.entryId) === false, "moveUp en tête renvoie false");
+          assert(q.moveDown(e3.entryId) === false, "moveDown en queue renvoie false");
+          assert(q.moveUp(e2.entryId) === true, "moveUp sur le 2e réussit");
+          assert(q.snapshot().entries.map((e) => e.entryId).join(",") === [e2.entryId, e1.entryId, e3.entryId].join(","), "Ordre après moveUp");
+
+          assert(q.moveDown(e2.entryId) === true, "moveDown réussit");
+          assert(q.snapshot().entries.map((e) => e.entryId).join(",") === [e1.entryId, e2.entryId, e3.entryId].join(","), "Ordre restauré après moveDown");
+
+          assert(q.move(e3.entryId, 0) === true, "move vers 0 réussit");
+          assert(q.snapshot().entries[0].entryId === e3.entryId, "C est passé en tête");
+          assert(q.move(e3.entryId, 99) === true, "move borné au max");
+          assert(q.snapshot().entries[2].entryId === e3.entryId, "C est revenu en fin");
+          assert(q.move("inexistant", 0) === false, "move sur entrée inconnue renvoie false");
+        }],
+
+        ["Déplacement dans un groupe sans perturber les autres groupes", () => {
+          const q = createSessionQueue();
+          const gA = q.createGroup("Ouverture");
+          const gB = q.createGroup("Clôture");
+
+          const a1 = q.add({ trackRef: "mock-a1", title: "A1" }, gA.groupId);
+          const b1 = q.add({ trackRef: "mock-b1", title: "B1" }, gB.groupId);
+          const a2 = q.add({ trackRef: "mock-a2", title: "A2" }, gA.groupId);
+
+          assert(q.moveUp(a2.entryId, { withinGroup: true }) === true, "moveUp dans le groupe A réussit");
+          const order = q.snapshot().entries.map((e) => e.entryId);
+          assert(order[0] === a2.entryId && order[1] === b1.entryId && order[2] === a1.entryId, "B1 reste à sa place entre A2 et A1");
+        }],
+
+        ["Groupes : créer, renommer, assigner, supprimer (désassignation par défaut et option removeEntries)", () => {
+          const q = createSessionQueue();
+          const g1 = q.createGroup("  Échauffement  ");
+          const g2 = q.createGroup("Final");
+          assert(g1.name === "Échauffement", "Nom du groupe nettoyé");
+
+          assert(q.renameGroup(g1.groupId, "Introduction") === true, "Renommage réussi");
+          assert(q.snapshot().groups.find((g) => g.groupId === g1.groupId).name === "Introduction", "Nom mis à jour");
+          assert(q.renameGroup("inconnu", "Test") === false, "Renommage groupe inconnu renvoie false");
+
+          const e1 = q.add({ trackRef: "mock-1", title: "Un" }, g1.groupId);
+          const e2 = q.add({ trackRef: "mock-2", title: "Deux" });
+          assert(q.assignGroup(e2.entryId, g2.groupId) === true, "Assignation au groupe g2");
+          assert(q.snapshot().entries[1].groupId === g2.groupId, "e2 est dans g2");
+
+          let rejected = false;
+          try {
+            q.assignGroup(e2.entryId, "groupe-fantome");
+          } catch (_err) {
+            rejected = true;
+          }
+          assert(rejected, "Groupe inconnu refusé");
+
+          assert(q.removeGroup(g1.groupId) === true, "Suppression g1 (désassignation par défaut)");
+          assert(q.snapshot().entries.length === 2, "Les entrées restent présentes par défaut");
+          assert(q.snapshot().entries[0].groupId === null, "e1 est rattaché à null");
+
+          assert(q.removeGroup(g2.groupId, { removeEntries: true }) === true, "Suppression g2 avec removeEntries");
+          assert(q.snapshot().entries.length === 1, "e2 a été retiré avec g2");
+          assert(q.snapshot().entries[0].entryId === e1.entryId, "Seul e1 subsiste");
+        }],
+
+        ["Notes texte brut bornées à 512 caractères", () => {
+          const q = createSessionQueue();
+          const g = q.createGroup("Séance");
+          const e = q.add({ trackRef: "mock-n1", title: "Note test" }, g.groupId);
+
+          const rawHtml = "<script>alert(1)<" + "/script> Transition douce";
+          assert(q.setEntryNote(e.entryId, rawHtml) === true, "Note entrée enregistrée");
+          assert(q.snapshot().entries[0].note === rawHtml, "Texte brut conservé tel quel");
+
+          const longText = "a".repeat(MAX_NOTE_LENGTH + 40);
+          assert(q.setEntryNote(e.entryId, longText) === true, "Note longue acceptée et bornée");
+          assert(q.snapshot().entries[0].note.length === MAX_NOTE_LENGTH, "Note entrée bornée à 512");
+
+          assert(q.setGroupNote(g.groupId, longText) === true, "Note groupe enregistrée et bornée");
+          assert(q.snapshot().groups[0].note.length === MAX_NOTE_LENGTH, "Note groupe bornée à 512");
+          assert(q.setEntryNote("absent", "x") === false, "Note entrée absente renvoie false");
+          assert(q.setGroupNote("absent", "x") === false, "Note groupe absent renvoie false");
+        }],
+
+        ["Suppression et clear()", () => {
+          const q = createSessionQueue();
+          const g = q.createGroup("Bloc");
+          const e = q.add({ trackRef: "mock-c1", title: "Titre" }, g.groupId);
+
+          assert(q.remove("absent") === false, "Suppression d'un ID inconnu renvoie false");
+          assert(q.remove(e.entryId) === true, "Suppression d'une entrée existante");
+          assert(q.snapshot().entries.length === 0, "Plus d'entrée");
+
+          q.add({ trackRef: "mock-c2", title: "Autre" }, g.groupId);
+          q.clear();
+          const snap = q.snapshot();
+          assert(snap.entries.length === 0, "Entries vidées après clear()");
+          assert(snap.groups.length === 0, "Groups vidés après clear()");
+        }],
+
+        ["Aucun stockage persistant utilisé", () => {
+          assert(window.localStorage.length === storageBefore.local, "localStorage intact");
+          assert(window.sessionStorage.length === storageBefore.session, "sessionStorage intact");
+        }]
+      ];
+
+      clearEl(resultsEl);
+      let passed = 0;
+      let failed = 0;
+
+      for (const [name, fn] of tests) {
+        const li = document.createElement("li");
+        try {
+          fn();
+          passed++;
+          li.className = "status-ok";
+          li.textContent = "OK — " + name;
+        } catch (err) {
+          failed++;
+          li.className = "status-fail";
+          li.textContent = "ÉCHEC — " + name + " : " + (err instanceof Error ? err.message : String(err));
+        }
+        resultsEl.appendChild(li);
+      }
+
+      if (failed === 0) {
+        summaryEl.className = "badge-ok";
+        summaryEl.textContent = "OK (" + String(passed) + "/" + String(tests.length) + " vérifications réussies)";
+      } else {
+        summaryEl.className = "badge-fail";
+        summaryEl.textContent = "Échec (" + String(failed) + " échec(s), " + String(passed) + "/" + String(tests.length) + " OK)";
+      }
+    }
+
+    rerunBtn.addEventListener("click", runTests);
+    runTests();
+  </script>
+</body>
+</html>

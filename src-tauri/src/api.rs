@@ -1,0 +1,583 @@
+use crate::auth::{AuthError, SessionStore};
+use serde_json::Value;
+use std::{collections::HashMap, fmt, time::Instant};
+use url::Url;
+
+pub const YOUTUBE_API_BASE: &str = "https://www.googleapis.com/youtube/v3";
+pub const MAX_QUERY_CHARS: usize = 200;
+pub const MAX_TEXT_CHARS: usize = 512;
+pub const MAX_REF_CHARS: usize = 128;
+pub const MAX_PAGE_SIZE: u8 = 50;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ApiError {
+    Invalid,
+    Canceled,
+    SignedOut,
+    Offline,
+    Quota,
+    Unavailable,
+    Player,
+    Internal,
+}
+
+impl ApiError {
+    pub fn as_code(self) -> &'static str {
+        match self {
+            Self::Invalid => "invalid",
+            Self::Canceled => "canceled",
+            Self::SignedOut => "signed_out",
+            Self::Offline => "offline",
+            Self::Quota => "quota",
+            Self::Unavailable => "unavailable",
+            Self::Player => "player",
+            Self::Internal => "internal",
+        }
+    }
+}
+
+impl fmt::Display for ApiError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.as_code())
+    }
+}
+
+impl std::error::Error for ApiError {}
+
+impl From<AuthError> for ApiError {
+    fn from(error: AuthError) -> Self {
+        match error {
+            AuthError::Canceled => Self::Canceled,
+            AuthError::SignedOut | AuthError::Expired | AuthError::AccessDenied => Self::SignedOut,
+            AuthError::InvalidState
+            | AuthError::Replay
+            | AuthError::InvalidScope
+            | AuthError::InvalidResponse => Self::Invalid,
+            AuthError::Io => Self::Offline,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TrackAvailability {
+    Candidate,
+    Unavailable,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TrackItem {
+    pub track_ref: String,
+    pub title: String,
+    pub channel: String,
+    pub availability: TrackAvailability,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PlaylistItem {
+    pub playlist_ref: String,
+    pub title: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Page<T> {
+    pub items: Vec<T>,
+    pub next: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct HttpResponse {
+    pub status: u16,
+    pub body: String,
+}
+
+/// Transport abstraction so T08 remains fully testable offline.
+/// Production implementations must enforce HTTPS, disable redirects, and never
+/// log URLs or Authorization headers.
+pub trait HttpTransport {
+    fn get(&self, url: &Url, bearer_header: &str) -> Result<HttpResponse, ApiError>;
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum CursorKind {
+    Search { query: String },
+    Playlists,
+    PlaylistTracks { playlist_id: String },
+}
+
+#[derive(Clone, Debug)]
+struct CursorEntry {
+    generation: u64,
+    kind: CursorKind,
+    page_token: String,
+}
+
+#[derive(Clone, Debug)]
+struct RefEntry {
+    generation: u64,
+    id: String,
+}
+
+/// Builds validated YouTube Data API v3 HTTPS URLs (strictly the 3 methods
+/// permitted by D13).
+pub fn build_search_url(
+    query: &str,
+    max_results: u8,
+    page_token: Option<&str>,
+) -> Result<Url, ApiError> {
+    let query = query.trim();
+    if query.is_empty()
+        || query.chars().count() > MAX_QUERY_CHARS
+        || !(1..=MAX_PAGE_SIZE).contains(&max_results)
+    {
+        return Err(ApiError::Invalid);
+    }
+    let mut url = base_url("search")?;
+    {
+        let mut pairs = url.query_pairs_mut();
+        pairs
+            .append_pair("part", "snippet")
+            .append_pair("type", "video")
+            .append_pair("videoEmbeddable", "true")
+            .append_pair("videoSyndicated", "true")
+            .append_pair("maxResults", &max_results.to_string())
+            .append_pair("q", query);
+        if let Some(token) = page_token {
+            pairs.append_pair("pageToken", validate_page_token(token)?);
+        }
+    }
+    Ok(url)
+}
+
+pub fn build_playlists_url(max_results: u8, page_token: Option<&str>) -> Result<Url, ApiError> {
+    if !(1..=MAX_PAGE_SIZE).contains(&max_results) {
+        return Err(ApiError::Invalid);
+    }
+    let mut url = base_url("playlists")?;
+    {
+        let mut pairs = url.query_pairs_mut();
+        pairs
+            .append_pair("part", "snippet")
+            .append_pair("mine", "true")
+            .append_pair("maxResults", &max_results.to_string());
+        if let Some(token) = page_token {
+            pairs.append_pair("pageToken", validate_page_token(token)?);
+        }
+    }
+    Ok(url)
+}
+
+pub fn build_playlist_items_url(
+    playlist_id: &str,
+    max_results: u8,
+    page_token: Option<&str>,
+) -> Result<Url, ApiError> {
+    if !valid_resource_id(playlist_id) || !(1..=MAX_PAGE_SIZE).contains(&max_results) {
+        return Err(ApiError::Invalid);
+    }
+    let mut url = base_url("playlistItems")?;
+    {
+        let mut pairs = url.query_pairs_mut();
+        pairs
+            .append_pair("part", "snippet,contentDetails")
+            .append_pair("playlistId", playlist_id)
+            .append_pair("maxResults", &max_results.to_string());
+        if let Some(token) = page_token {
+            pairs.append_pair("pageToken", validate_page_token(token)?);
+        }
+    }
+    Ok(url)
+}
+
+/// Stateful in-memory YouTube Data API v3 client that issues opaque references
+/// and cursors bound to the active session generation.
+#[derive(Default)]
+pub struct YoutubeClient {
+    next_id: u64,
+    cached_generation: u64,
+    track_refs: HashMap<String, RefEntry>,
+    playlist_refs: HashMap<String, RefEntry>,
+    cursors: HashMap<String, CursorEntry>,
+}
+
+impl YoutubeClient {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    pub fn purge(&mut self) {
+        self.track_refs.clear();
+        self.playlist_refs.clear();
+        self.cursors.clear();
+    }
+
+    pub fn resolve_track_id(&self, generation: u64, track_ref: &str) -> Result<&str, ApiError> {
+        if !valid_opaque_ref(track_ref) {
+            return Err(ApiError::Invalid);
+        }
+        let entry = self.track_refs.get(track_ref).ok_or(ApiError::Invalid)?;
+        if entry.generation != generation {
+            return Err(ApiError::SignedOut);
+        }
+        if entry.id.is_empty() {
+            return Err(ApiError::Unavailable);
+        }
+        Ok(&entry.id)
+    }
+
+    pub fn search<T: HttpTransport>(
+        &mut self,
+        session: &mut SessionStore,
+        transport: &T,
+        query: &str,
+        cursor: Option<&str>,
+        max_results: u8,
+        now: Instant,
+    ) -> Result<Page<TrackItem>, ApiError> {
+        let query = query.trim();
+        let (generation, bearer) = self.authorize(session, now)?;
+        let page_token = match cursor {
+            Some(reference) => {
+                let entry = self.take_cursor(reference, generation)?;
+                match entry.kind {
+                    CursorKind::Search { query: saved } if saved == query => Some(entry.page_token),
+                    _ => return Err(ApiError::Invalid),
+                }
+            }
+            None => None,
+        };
+        let url = build_search_url(query, max_results, page_token.as_deref())?;
+        let response = transport.get(&url, &bearer)?;
+        ensure_generation_still_active(session, generation)?;
+        let json = parse_ok_json(response)?;
+        let items = json["items"]
+            .as_array()
+            .ok_or(ApiError::Internal)?
+            .iter()
+            .map(|item| {
+                let video_id = item["id"]["videoId"]
+                    .as_str()
+                    .filter(|id| valid_resource_id(id));
+                let title = truncate_chars(item["snippet"]["title"].as_str().unwrap_or_default());
+                let channel =
+                    truncate_chars(item["snippet"]["channelTitle"].as_str().unwrap_or_default());
+                let (track_ref, availability) = match video_id {
+                    Some(id) => (
+                        self.mint_track_ref(generation, id),
+                        TrackAvailability::Candidate,
+                    ),
+                    None => (
+                        self.mint_unavailable_ref(generation),
+                        TrackAvailability::Unavailable,
+                    ),
+                };
+                TrackItem {
+                    track_ref,
+                    title,
+                    channel,
+                    availability,
+                }
+            })
+            .collect();
+        let next = self.mint_next_cursor(
+            generation,
+            &json,
+            CursorKind::Search {
+                query: query.to_owned(),
+            },
+        );
+        Ok(Page { items, next })
+    }
+
+    pub fn playlists<T: HttpTransport>(
+        &mut self,
+        session: &mut SessionStore,
+        transport: &T,
+        cursor: Option<&str>,
+        max_results: u8,
+        now: Instant,
+    ) -> Result<Page<PlaylistItem>, ApiError> {
+        let (generation, bearer) = self.authorize(session, now)?;
+        let page_token = match cursor {
+            Some(reference) => {
+                let entry = self.take_cursor(reference, generation)?;
+                match entry.kind {
+                    CursorKind::Playlists => Some(entry.page_token),
+                    _ => return Err(ApiError::Invalid),
+                }
+            }
+            None => None,
+        };
+        let url = build_playlists_url(max_results, page_token.as_deref())?;
+        let response = transport.get(&url, &bearer)?;
+        ensure_generation_still_active(session, generation)?;
+        let json = parse_ok_json(response)?;
+        let items = json["items"]
+            .as_array()
+            .ok_or(ApiError::Internal)?
+            .iter()
+            .filter_map(|item| {
+                let id = item["id"].as_str().filter(|id| valid_resource_id(id))?;
+                let title = truncate_chars(item["snippet"]["title"].as_str().unwrap_or_default());
+                Some(PlaylistItem {
+                    playlist_ref: self.mint_playlist_ref(generation, id),
+                    title,
+                })
+            })
+            .collect();
+        let next = self.mint_next_cursor(generation, &json, CursorKind::Playlists);
+        Ok(Page { items, next })
+    }
+
+    pub fn playlist_tracks<T: HttpTransport>(
+        &mut self,
+        session: &mut SessionStore,
+        transport: &T,
+        playlist_ref: &str,
+        cursor: Option<&str>,
+        max_results: u8,
+        now: Instant,
+    ) -> Result<Page<TrackItem>, ApiError> {
+        if !valid_opaque_ref(playlist_ref) {
+            return Err(ApiError::Invalid);
+        }
+        let (generation, bearer) = self.authorize(session, now)?;
+        let playlist_id = self
+            .playlist_refs
+            .get(playlist_ref)
+            .ok_or(ApiError::Invalid)
+            .and_then(|entry| {
+                if entry.generation == generation {
+                    Ok(entry.id.clone())
+                } else {
+                    Err(ApiError::SignedOut)
+                }
+            })?;
+        let page_token = match cursor {
+            Some(reference) => {
+                let entry = self.take_cursor(reference, generation)?;
+                match entry.kind {
+                    CursorKind::PlaylistTracks { playlist_id: saved } if saved == playlist_id => {
+                        Some(entry.page_token)
+                    }
+                    _ => return Err(ApiError::Invalid),
+                }
+            }
+            None => None,
+        };
+        let url = build_playlist_items_url(&playlist_id, max_results, page_token.as_deref())?;
+        let response = transport.get(&url, &bearer)?;
+        ensure_generation_still_active(session, generation)?;
+        let json = parse_ok_json(response)?;
+        let items = json["items"]
+            .as_array()
+            .ok_or(ApiError::Internal)?
+            .iter()
+            .map(|item| {
+                let raw_title = item["snippet"]["title"].as_str().unwrap_or_default();
+                let video_id = item["contentDetails"]["videoId"]
+                    .as_str()
+                    .or_else(|| item["snippet"]["resourceId"]["videoId"].as_str())
+                    .filter(|id| valid_resource_id(id));
+                let unavailable = raw_title == "Deleted video"
+                    || raw_title == "Private video"
+                    || video_id.is_none();
+                let title = truncate_chars(raw_title);
+                let channel = truncate_chars(
+                    item["snippet"]["videoOwnerChannelTitle"]
+                        .as_str()
+                        .unwrap_or_default(),
+                );
+                let (track_ref, availability) = if unavailable {
+                    (
+                        self.mint_unavailable_ref(generation),
+                        TrackAvailability::Unavailable,
+                    )
+                } else {
+                    (
+                        self.mint_track_ref(generation, video_id.unwrap_or_default()),
+                        TrackAvailability::Candidate,
+                    )
+                };
+                TrackItem {
+                    track_ref,
+                    title,
+                    channel,
+                    availability,
+                }
+            })
+            .collect();
+        let next = self.mint_next_cursor(
+            generation,
+            &json,
+            CursorKind::PlaylistTracks { playlist_id },
+        );
+        Ok(Page { items, next })
+    }
+
+    fn authorize(
+        &mut self,
+        session: &mut SessionStore,
+        now: Instant,
+    ) -> Result<(u64, String), ApiError> {
+        let token = session.active_token(now)?;
+        let bearer = token.bearer_header_value(now)?;
+        let generation = session.generation();
+        if self.cached_generation != generation {
+            self.purge();
+            self.cached_generation = generation;
+        }
+        Ok((generation, bearer))
+    }
+
+    fn next_ref(&mut self, prefix: &str) -> String {
+        self.next_id = self.next_id.wrapping_add(1);
+        format!("{prefix}_{}", self.next_id)
+    }
+
+    fn mint_track_ref(&mut self, generation: u64, video_id: &str) -> String {
+        let reference = self.next_ref("trk");
+        self.track_refs.insert(
+            reference.clone(),
+            RefEntry {
+                generation,
+                id: video_id.to_owned(),
+            },
+        );
+        reference
+    }
+
+    fn mint_unavailable_ref(&mut self, generation: u64) -> String {
+        let reference = self.next_ref("una");
+        self.track_refs.insert(
+            reference.clone(),
+            RefEntry {
+                generation,
+                id: String::new(),
+            },
+        );
+        reference
+    }
+
+    fn mint_playlist_ref(&mut self, generation: u64, playlist_id: &str) -> String {
+        let reference = self.next_ref("pl");
+        self.playlist_refs.insert(
+            reference.clone(),
+            RefEntry {
+                generation,
+                id: playlist_id.to_owned(),
+            },
+        );
+        reference
+    }
+
+    fn mint_next_cursor(
+        &mut self,
+        generation: u64,
+        json: &Value,
+        kind: CursorKind,
+    ) -> Option<String> {
+        let token = json["nextPageToken"]
+            .as_str()
+            .filter(|value| !value.is_empty() && value.len() <= MAX_REF_CHARS)?;
+        let reference = self.next_ref("cur");
+        self.cursors.insert(
+            reference.clone(),
+            CursorEntry {
+                generation,
+                kind,
+                page_token: token.to_owned(),
+            },
+        );
+        Some(reference)
+    }
+
+    fn take_cursor(&self, reference: &str, generation: u64) -> Result<CursorEntry, ApiError> {
+        if !valid_opaque_ref(reference) {
+            return Err(ApiError::Invalid);
+        }
+        let entry = self.cursors.get(reference).ok_or(ApiError::Invalid)?;
+        if entry.generation != generation {
+            return Err(ApiError::SignedOut);
+        }
+        Ok(entry.clone())
+    }
+}
+
+fn ensure_generation_still_active(session: &SessionStore, generation: u64) -> Result<(), ApiError> {
+    if session.is_generation_current(generation) {
+        Ok(())
+    } else {
+        Err(ApiError::Canceled)
+    }
+}
+
+fn base_url(endpoint: &str) -> Result<Url, ApiError> {
+    let url =
+        Url::parse(&format!("{YOUTUBE_API_BASE}/{endpoint}")).map_err(|_| ApiError::Internal)?;
+    if url.scheme() != "https" {
+        return Err(ApiError::Internal);
+    }
+    Ok(url)
+}
+
+fn parse_ok_json(response: HttpResponse) -> Result<Value, ApiError> {
+    match response.status {
+        200..=299 => serde_json::from_str(&response.body).map_err(|_| ApiError::Internal),
+        401 => Err(ApiError::SignedOut),
+        403 => {
+            if is_quota_error(&response.body) {
+                Err(ApiError::Quota)
+            } else {
+                Err(ApiError::Unavailable)
+            }
+        }
+        404 => Err(ApiError::Unavailable),
+        429 => Err(ApiError::Quota),
+        400 => Err(ApiError::Invalid),
+        _ => Err(ApiError::Internal),
+    }
+}
+
+fn is_quota_error(body: &str) -> bool {
+    let Ok(json) = serde_json::from_str::<Value>(body) else {
+        return false;
+    };
+    json["error"]["errors"].as_array().is_some_and(|errors| {
+        errors.iter().any(|entry| {
+            matches!(
+                entry["reason"].as_str(),
+                Some("quotaExceeded" | "dailyLimitExceeded" | "rateLimitExceeded")
+            )
+        })
+    })
+}
+
+fn validate_page_token(token: &str) -> Result<&str, ApiError> {
+    if token.is_empty()
+        || token.len() > MAX_REF_CHARS
+        || !token
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'='))
+    {
+        return Err(ApiError::Invalid);
+    }
+    Ok(token)
+}
+
+fn valid_resource_id(id: &str) -> bool {
+    !id.is_empty()
+        && id.len() <= MAX_REF_CHARS
+        && id
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_'))
+}
+
+fn valid_opaque_ref(reference: &str) -> bool {
+    !reference.is_empty()
+        && reference.len() <= MAX_REF_CHARS
+        && reference.bytes().all(|byte| byte.is_ascii_graphic())
+}
+
+fn truncate_chars(text: &str) -> String {
+    text.chars().take(MAX_TEXT_CHARS).collect()
+}

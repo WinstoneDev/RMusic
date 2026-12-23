@@ -6,6 +6,8 @@
 - Clôture de l’étude de faisabilité J1 (T05, décision D18) : favorable sur Windows, en attente de confirmation finale pour ouvrir J2.
 - Ajout du module OAuth Desktop en mémoire uniquement (`src-tauri/src/auth.rs`, T06) avec PKCE S256, `state` aléatoire, portée `youtube.readonly` stricte et serveur de retour loopback éphémère.
 - Ajout de l’interface studio originale (`ui/studio.html`, `ui/styles.css`, `ui/app.js`, `ui/tests/layout.html`, T07) avec données fictives, navigation clavier et états normal/vide/erreur (`ui/index.html` conservé pour le banc T04).
+- Ajout du client API YouTube Data v3 en mémoire (`src-tauri/src/api.rs`, `src-tauri/tests/api.rs`, T08) limité aux trois méthodes de D13 avec références/curseurs opaques et erreurs fermées.
+- Ajout du module de file de séance en mémoire (`ui/queue.js`, `ui/tests/queue.html`, T09) préservant les doublons et l’immutabilité des sources.
 
 - Ajout du banc MSIX qui vérifie l’identité effective d’un processus Windows avant l’essai du lecteur.
 - Ajout du prototype Tauri sous Windows et du banc WebView2 qui vérifie le refus des redirections principales.
