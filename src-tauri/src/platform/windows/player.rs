@@ -39,8 +39,8 @@ use windows::{
 };
 
 const HEADER: PCWSTR = windows::core::w!("Referer");
-const VERIFIED: &str = "RMusic T04 — Referer vérifié";
-const REFUSED: &str = "RMusic T04 — Identification du lecteur non vérifiée";
+const VERIFIED: &str = "RMusic — Lecteur officiel vérifié";
+const REFUSED: &str = "RMusic — Identification du lecteur non vérifiée";
 
 #[cfg(test)]
 mod tests;

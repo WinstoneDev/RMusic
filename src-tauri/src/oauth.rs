@@ -1,6 +1,6 @@
 use crate::{
     auth::{
-        clear_string, generate_state, AccessToken, AuthError, AuthorizationRequest,
+        clear_bytes, clear_string, generate_state, AccessToken, AuthError, AuthorizationRequest,
         LoopbackCallback, PkceChallenge,
     },
     https::{client_builder, REQUEST_TIMEOUT},
@@ -154,9 +154,7 @@ fn exchange(form: String) -> Result<AccessToken, AuthError> {
         Ok(_) => Err(AuthError::InvalidResponse),
         Err(_) => Err(AuthError::Io),
     };
-    if let Ok(mut body) = String::from_utf8(body) {
-        clear_string(&mut body);
-    }
+    clear_bytes(&mut body);
     token
 }
 

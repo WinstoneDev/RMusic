@@ -495,13 +495,20 @@ fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
     diff == 0
 }
 
-pub(crate) fn clear_string(secret: &mut String) {
-    // SAFETY: filling the owned Vec<u8> with ASCII 0 preserves valid UTF-8.
-    unsafe {
-        for byte in secret.as_bytes_mut() {
+pub(crate) fn clear_bytes(bytes: &mut [u8]) {
+    for byte in bytes {
+        // SAFETY: each mutable reference in the slice is valid for writes.
+        unsafe {
             std::ptr::write_volatile(byte, 0);
         }
     }
     std::sync::atomic::compiler_fence(Ordering::SeqCst);
+}
+
+pub(crate) fn clear_string(secret: &mut String) {
+    // SAFETY: filling the owned Vec<u8> with ASCII 0 preserves valid UTF-8.
+    unsafe {
+        clear_bytes(secret.as_bytes_mut());
+    }
     secret.clear();
 }

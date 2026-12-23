@@ -133,6 +133,7 @@ pub fn validate_caller(
 pub struct StudioState {
     data: Arc<Mutex<StudioData>>,
     catalog_gate: Arc<Mutex<()>>,
+    player_gate: Arc<Mutex<()>>,
 }
 
 #[derive(Default)]
@@ -302,6 +303,19 @@ impl StudioState {
             .map_err(ApiError::as_code)
     }
 
+    fn lock_player(&self) -> Result<MutexGuard<'_, ()>, &'static str> {
+        self.player_gate
+            .lock()
+            .map_err(|_| ApiError::Internal.as_code())
+    }
+
+    fn is_generation_current(&self, generation: u64, now: Instant) -> bool {
+        self.lock()
+            .and_then(|mut data| data.generation(now))
+            .map(|current| current == generation)
+            .unwrap_or(false)
+    }
+
     fn catalog<R>(
         &self,
         generation: u64,
@@ -434,7 +448,7 @@ impl StudioState {
     }
 
     pub fn select(&self, input: SelectInput, now: Instant) -> Result<StatusResponse, &'static str> {
-        let _destination = self.resolve_track_destination(input, now)?;
+        let (_generation, _destination) = self.resolve_track_destination(input, now)?;
         self.set_player_open(true)?;
         Ok(StatusResponse { status: "opened" })
     }
@@ -443,7 +457,7 @@ impl StudioState {
         &self,
         input: SelectInput,
         now: Instant,
-    ) -> Result<url::Url, &'static str> {
+    ) -> Result<(u64, url::Url), &'static str> {
         validate_ref(&input.track_ref)?;
         let mut data = self.lock().map_err(ApiError::as_code)?;
         let generation = data.generation(now).map_err(ApiError::as_code)?;
@@ -451,7 +465,8 @@ impl StudioState {
             .client
             .resolve_track_id(generation, &input.track_ref)
             .map_err(ApiError::as_code)?;
-        crate::player::player_url(video_id).ok_or_else(|| ApiError::Invalid.as_code())
+        let url = crate::player::player_url(video_id).ok_or_else(|| ApiError::Invalid.as_code())?;
+        Ok((generation, url))
     }
 
     pub(crate) fn set_player_open(&self, open: bool) -> Result<(), &'static str> {
@@ -609,13 +624,19 @@ pub async fn select(
     validate_tauri_caller(&webview, &request)?;
     let input: SelectInput = parse_request_body(&request)?;
     let state = state.inner().clone();
-    let destination = state.resolve_track_destination(input, Instant::now())?;
+    let _player_guard = state.lock_player()?;
+    let (generation, destination) = state.resolve_track_destination(input, Instant::now())?;
     let studio = app
         .get_webview_window(STUDIO_WINDOW_LABEL)
         .ok_or_else(|| ApiError::Invalid.as_code())?;
     if crate::player::open_studio_player(&app, &studio, destination).is_err() {
         let _ = state.set_player_open(false);
         return Err("player");
+    }
+    if !state.is_generation_current(generation, Instant::now()) {
+        crate::player::close_studio_player(&app);
+        let _ = state.set_player_open(false);
+        return Err(ApiError::SignedOut.as_code());
     }
     state.set_player_open(true)?;
     Ok(StatusResponse { status: "opened" })

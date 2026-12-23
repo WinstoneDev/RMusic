@@ -17,7 +17,7 @@ use webview2_com::{
 use windows::{
     core::{Interface, BOOL, HSTRING, PCWSTR, PWSTR},
     Win32::{
-        Foundation::{ERROR_INSUFFICIENT_BUFFER, ERROR_SUCCESS, HWND},
+        Foundation::{ERROR_INSUFFICIENT_BUFFER, ERROR_SUCCESS, HWND, RPC_E_CHANGED_MODE},
         Storage::Packaging::Appx::{GetCurrentPackageId, PACKAGE_ID},
         System::Com::{
             CoInitializeEx, CoUninitialize, COINIT_APARTMENTTHREADED, COINIT_DISABLE_OLE1DDE,
@@ -39,9 +39,12 @@ pub(crate) fn open_system_browser(url: &Url) -> Result<(), crate::auth::AuthErro
     // SAFETY: this worker owns the COM initialization and balances it on
     // the same thread. The shell receives a live, NUL-terminated URL string.
     unsafe {
-        CoInitializeEx(None, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE)
-            .ok()
-            .map_err(|_| crate::auth::AuthError::Io)?;
+        let com_init = CoInitializeEx(None, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
+        let should_uninit = match com_init {
+            hr if hr.is_ok() => true,
+            hr if hr == RPC_E_CHANGED_MODE => false,
+            _ => return Err(crate::auth::AuthError::Io),
+        };
         let result = ShellExecuteW(
             None,
             PCWSTR::null(),
@@ -50,7 +53,9 @@ pub(crate) fn open_system_browser(url: &Url) -> Result<(), crate::auth::AuthErro
             PCWSTR::null(),
             SW_SHOWNORMAL,
         );
-        CoUninitialize();
+        if should_uninit {
+            CoUninitialize();
+        }
         if result.0 as isize > 32 {
             Ok(())
         } else {

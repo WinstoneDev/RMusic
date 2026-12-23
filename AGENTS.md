@@ -15,6 +15,12 @@ docs/PLAN.md (architecture, tâches), docs/DECISIONS.md (choix et raisons). Lis-
 - Mémoire du processus Rust uniquement. Aucun stockage sur disque ou dans un coffre, aucun journal, IPC, passage à la WebView ou aux diagnostics. Ne demander ni accès hors ligne ni renouvellement. Ignorer sans conserver tout jeton de renouvellement reçu.
 - Abandonner le jeton à la déconnexion, à l’expiration, au changement de compte ou à la fermeture. Toute nouvelle session exige une nouvelle autorisation. Voir [D14](docs/DECISIONS.md#d14).
 
+## Interface Studio (`ui/`)
+- Ne jamais assouplir la CSP de `src-tauri/tauri.conf.json` (pas de `<style>`, `style=""` ni ressources distantes).
+- Aucun secret, jeton ni URL brute en JS.
+- Aucune dépendance d'exécution sans accord explicite du responsable.
+- Appliquer `securite` pour tout changement touchant l'IPC, la navigation ou la CSP, et `qualite-pr` à la fin de chaque tâche.
+
 ## Méthode
 - Une tâche = une branche = une petite PR, avec ses tests.
 - Code spécifique à un OS isolé dans src-tauri/src/platform/.
