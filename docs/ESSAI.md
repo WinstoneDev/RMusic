@@ -84,6 +84,33 @@ Depuis `src-tauri/`, `cargo fmt --check`, `cargo clippy --locked --all-targets -
 
 `cargo run --locked` a ouvert une fenêtre et confirmé `consent.youtube.com` dans le titre natif. Fermer la fenêtre a terminé le processus normalement. Le consentement, la connexion, la lecture et les commandes multimédias attendent l’essai humain T02. Utiliser un profil applicatif neuf pour cette recette.
 
+## T02 · Essai Windows du 23 décembre 2026
+
+| Contexte | Valeur |
+| --- | --- |
+| Commit et construction | `be399fa`, RMusic 0.1.0, `cargo build --locked` en mode debug |
+| Système et moteur | Windows 11 x64 build 26300, WebView2 Evergreen 159.0.4402.78 |
+| Profil du prototype | Profil dédié existant, déjà utilisé pour accepter le consentement |
+| Navigateur témoin sur le même poste et le même réseau | Edge, lecture invitée confirmée par le testeur |
+
+| Vérification | Résultat et observation |
+| --- | --- |
+| Consentement et arrivée sur l’accueil | OK. Le testeur rapporte avoir accepté le consentement et atteint `music.youtube.com`. Le titre natif a confirmé cet hôte au lancement suivant. |
+| Invité, deux titres audibles 60 s chacun, pause et reprise | OK dans Edge et RMusic selon le testeur. Deux titres audibles 60 s chacun sans compte, avec pause et reprise fonctionnelles. |
+| Invité, lecture après fermeture complète et réouverture de RMusic | OK selon le testeur. Après déconnexion et réouverture, l’accueil affiche « Se connecter » et la lecture démarre en invité. |
+| Connexion, retour et bibliothèque | Retour immédiat bloqué après « Pas maintenant » à l’étape de proposition de clé d’accès. Le titre natif est resté « RMusic — Navigation en cours ». Cause indéterminée. Après fermeture et réouverture de RMusic, le testeur confirme une session connectée et l’accès à sa bibliothèque. |
+| Compte, deux titres audibles 60 s chacun, pause et reprise | OK dans RMusic selon le testeur. Deux titres audibles 60 s chacun, avec pause et reprise fonctionnelles. |
+| Contenu nécessitant des droits déjà acquis | Non testé |
+| Contrôles système en arrière-plan | OK selon le testeur. Pause, reprise, suivant et précédent fonctionnent lorsque RMusic est réduit. Windows affiche une seule session, avec le bon titre, le bon artiste et la bonne pochette. |
+| Arrêt du son et disparition de la session système à la fermeture | OK selon le testeur. Fermer RMusic en cours de lecture arrête le son et retire la session multimédia Windows. |
+| Deux relances connectées, puis déconnexion et réouverture | Compte et bibliothèque retrouvés après les deux relances. Lecture confirmée après la seconde relance. Déconnexion effective après fermeture et réouverture. |
+
+**Verdict T02 sur ce poste — Invité seul envisageable selon les critères de J0.** Deux lectures en invité réussies dans Edge et RMusic, pause et reprise fonctionnelles, lecture invitée confirmée après réouverture. La session connectée, la bibliothèque et la lecture fonctionnent après relance. Le retour immédiat après la connexion est en échec, donc le parcours connecté complet reste non validé. Les contrôles multimédias et la fermeture en cours de lecture sont validés. La lecture de contenu exigeant des droits spécifiques et un témoin connecté n’ont pas été testés.
+
+**Suite.** J1 reste suspendu. Le responsable a demandé un lecteur à interface et réglages propres, dont un égaliseur. La feuille de route du conteneur doit être révisée avant la reprise. Si le parcours connecté intégré reste requis, la question pour Astra est de savoir comment qualifier le retour après l’écran facultatif de clé d’accès sans modifier le parcours Google ni collecter de données de session.
+
+**Périmètre produit précisé par le responsable.** Le lecteur final doit avoir une interface originale, des réglages et ses propres fonctionnalités, dont un égaliseur. Le plan actuel définit un conteneur du site. T02 mesure la faisabilité de ce prototype WebView2. Ses résultats ne valident pas un moteur audio piloté par l’application. Soumettre à Astra une révision du périmètre et des sources audio prises en charge avant le développement de J1.
+
 ## Fiche vierge
 
 | Contexte | Valeur |
