@@ -74,7 +74,7 @@ Feu vert reçu. Prévoir jusqu’à 12 h de travail séquentiel, hors validation
 | --- | --- | --- | --- | --- |
 | [x] T11 · Recherche et compte, 4 h | ui/{app,client}.js, ui/tests/search.html | T10 | Connexion et recherche explicites, sélection sans sortie de RMusic, erreur et déconnexion traitées, aucun résultat tardif affiché. | — |
 | [x] T12 · Playlists, 4 h | ui/{app,playlists,queue}.js, ui/tests/playlists.html | T09, T11 | Ouvrir une liste paginée, préparer la file et passer manuellement au suivant. Une piste indisponible reste signalée. Purge complète à la déconnexion. | — |
-| [ ] T13 · Recette, 4 h | docs/ESSAI.md, S/tests/player.rs | T12 | Rejouer J1 dans le produit, tester annulation, réduction, redimensionnement, session expirée et fermeture. Aucun double son ni privilège distant. | — |
+| [x] T13 · Recette, 4 h | docs/ESSAI.md, S/tests/player.rs | T12 | Rejouer J1 dans le produit, tester annulation, réduction, redimensionnement, session expirée et fermeture. Aucun double son ni privilège distant. | — |
 | [ ] T14 · Diffusion, 4 h | README.md, SECURITY.md, docs/confidentialite.md, .github/workflows/ci.yml | T13 | Vérifier exigences Google, révocation, quotas, confidentialité, CI trois OS et binaire sans secret. Suspendre toute publication tant que la revue reste ouverte. | — |
 
 ### J4 · Portabilité

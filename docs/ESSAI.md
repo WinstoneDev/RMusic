@@ -259,6 +259,31 @@ Résultat rapporté par le testeur sur le MSIX `0.1.5.0` signé :
 - **Titre 2 : OK.**
 - **Nettoyage** (désinstallation du paquet `org.rmusic.identitybench`, retrait du certificat temporaire dans `Cert:\LocalMachine\TrustedPeople` et du certificat de signature dédié dans `Cert:\CurrentUser\My`) : confirmé par le testeur.
 
+## T13 · Grille de recette produit (hors ligne et manuelle)
+
+**Objectif** : rejouer J1 dans le produit complet (cancel, réduction, redimensionnement, session expirée, fermeture, absence de double son et aucun privilège distant).
+
+### Contrôles automatisés hors ligne vérifiés
+
+- `src-tauri/tests/player.rs` :
+  - Identifiant vidéo exact uniquement (`player_url`), liens officiels canoniques (`official_link`).
+  - Fermeture/remplacement explicite du lecteur (`close_player` puis `select`), rejet d’ouverture sur session expirée (`signed_out`) sans ouvrir la vue lecteur.
+  - Refus d’appel `player`/`main`/sous-trame/origine distante (`validate_caller`).
+- `ui/tests/search.test.js` : connexion/recherche explicites, rejet des réponses tardives, purge immédiate à la déconnexion et sur `signed_out`.
+- `ui/tests/playlists.test.js` : pagination des listes/pistes, doublons conservés, pistes indisponibles signalées et sautées au passage manuel, purge complète.
+
+### Recette humaine à exécuter après branchement OAuth Google Cloud et transport HTTPS
+
+| Vérification | Attendu | Résultat |
+| --- | --- | --- |
+| Annulation du consentement OAuth | Retour propre, port loopback fermé, état déconnecté | Non testé |
+| Réduction et masquage de la fenêtre | Arrêt immédiat / destruction du lecteur, aucun son masqué | Non testé |
+| Redimensionnement `800×600` et `1440×900` | File repliée à `800×600`, lecteur réservé `>= 200×200` visible | Non testé |
+| Expiration de session en cours d’usage | Passage en `signed_out`, purge playlists/pistes/file/lecteur | Non testé |
+| Remplacement d’un titre et fermeture | Un seul flux audio actif, aucun double son, processus terminé | Non testé |
+| Identité MSIX et confinement `Fetch` `Referer` | Revalidation après mise à jour WebView2 majeure (`D18`) | Non testé |
+| Absence de privilège distant | Vue `player` sans capability ni accès aux 7 commandes `studio` | Non testé |
+
 ## Fiche vierge
 
 | Contexte | Valeur |
