@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "studio",
+  "description": "Capacite fermee pour la seule vue locale studio. Aucun droit pour player ou origine distante.",
+  "windows": ["studio"],
+  "permissions": ["allow-studio-commands"]
+}

@@ -1,0 +1,267 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>RMusic — Vérification de mise en page (T07)</title>
+  <style>
+    :root {
+      --bg: #0f1318;
+      --panel: #19202a;
+      --border: #2c384a;
+      --text: #eef2f6;
+      --muted: #a5b1c2;
+      --ok: #34d399;
+      --fail: #f87171;
+      --warn: #fbbf24;
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      padding: 20px;
+      background: var(--bg);
+      color: var(--text);
+      font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+      font-size: 14px;
+      line-height: 1.45;
+    }
+
+    h1 {
+      margin: 0 0 6px;
+      font-size: 20px;
+    }
+
+    .intro {
+      margin: 0 0 18px;
+      color: var(--muted);
+    }
+
+    .toolbar {
+      display: flex;
+      gap: 10px;
+      align-items: center;
+      margin-bottom: 18px;
+      flex-wrap: wrap;
+    }
+
+    button {
+      height: 34px;
+      padding: 0 14px;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      background: var(--panel);
+      color: var(--text);
+      font: inherit;
+      font-weight: 600;
+      cursor: pointer;
+    }
+
+    button:hover {
+      border-color: var(--ok);
+    }
+
+    .viewport-block {
+      margin-bottom: 28px;
+      padding: 14px;
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+    }
+
+    .viewport-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+      margin-bottom: 10px;
+      flex-wrap: wrap;
+    }
+
+    .viewport-header h2 {
+      margin: 0;
+      font-size: 15px;
+    }
+
+    .results {
+      list-style: none;
+      margin: 0 0 12px;
+      padding: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      font-size: 13px;
+    }
+
+    .status-ok { color: var(--ok); }
+    .status-fail { color: var(--fail); }
+    .status-warn { color: var(--warn); }
+
+    .frame-wrap {
+      overflow-x: auto;
+      padding-bottom: 4px;
+    }
+
+    iframe {
+      display: block;
+      border: 2px solid var(--border);
+      border-radius: 6px;
+      background: #0f1318;
+    }
+  </style>
+</head>
+<body>
+  <h1>RMusic · Banc de mise en page autonome (T07)</h1>
+  <p class="intro">
+    Vérifie localement (sans réseau) les gabarits <strong>800×600</strong> et <strong>1440×900</strong>
+    de <code>../studio.html</code> : absence de débordement horizontal, zone lecteur visible et
+    taille minimale <strong>≥ 200×200</strong>, et repli automatique de la file à 800×600.
+  </p>
+
+  <div class="toolbar">
+    <button id="rerun-btn" type="button">Relancer les vérifications</button>
+    <span id="summary" class="status-warn">Chargement des vues…</span>
+  </div>
+
+  <section class="viewport-block">
+    <div class="viewport-header">
+      <h2>Viewport compact : 800 × 600</h2>
+      <span id="badge-800" class="status-warn">En attente</span>
+    </div>
+    <ul id="results-800" class="results"></ul>
+    <div class="frame-wrap">
+      <iframe id="frame-800" title="Aperçu RMusic 800 par 600" src="../studio.html" width="800" height="600"></iframe>
+    </div>
+  </section>
+
+  <section class="viewport-block">
+    <div class="viewport-header">
+      <h2>Viewport bureau : 1440 × 900</h2>
+      <span id="badge-1440" class="status-warn">En attente</span>
+    </div>
+    <ul id="results-1440" class="results"></ul>
+    <div class="frame-wrap">
+      <iframe id="frame-1440" title="Aperçu RMusic 1440 par 900" src="../studio.html" width="1440" height="900"></iframe>
+    </div>
+  </section>
+
+  <script>
+    "use strict";
+
+    function addCheck(listEl, ok, label) {
+      const li = document.createElement("li");
+      li.className = ok ? "status-ok" : "status-fail";
+      li.textContent = (ok ? "PASS — " : "FAIL — ") + label;
+      listEl.appendChild(li);
+      return ok;
+    }
+
+    function addWarn(listEl, label) {
+      const li = document.createElement("li");
+      li.className = "status-warn";
+      li.textContent = "INFO — " + label;
+      listEl.appendChild(li);
+    }
+
+    function clearEl(node) {
+      while (node.firstChild) {
+        node.removeChild(node.firstChild);
+      }
+    }
+
+    function checkFrame(frameId, listId, badgeId, expectQueueCollapsed) {
+      const frame = document.getElementById(frameId);
+      const listEl = document.getElementById(listId);
+      const badgeEl = document.getElementById(badgeId);
+      clearEl(listEl);
+
+      let doc;
+      try {
+        doc = frame.contentDocument;
+      } catch (_err) {
+        badgeEl.className = "status-warn";
+        badgeEl.textContent = "Inspection bloquée (file://)";
+        addWarn(listEl, "Servez ui/ en HTTP local pour activer les assertions automatiques DOM.");
+        return null;
+      }
+
+      if (!doc || !doc.documentElement) {
+        badgeEl.className = "status-warn";
+        badgeEl.textContent = "Document non prêt";
+        return null;
+      }
+
+      const root = doc.documentElement;
+      const body = doc.body;
+      const win = frame.contentWindow;
+      const slot = doc.getElementById("player-slot");
+      const main = doc.getElementById("studio-main");
+      const queue = doc.getElementById("queue-panel");
+
+      const overflowX = Math.max(root.scrollWidth, body.scrollWidth) - root.clientWidth;
+      const noOverflowX = overflowX <= 1;
+
+      const slotRect = slot ? slot.getBoundingClientRect() : null;
+      const slotOk = Boolean(slotRect && slotRect.width >= 200 && slotRect.height >= 200);
+      const slotVisible = Boolean(
+        slotRect &&
+        slotRect.top >= 0 &&
+        slotRect.bottom <= win.innerHeight + 1 &&
+        slotRect.left >= 0 &&
+        slotRect.right <= win.innerWidth + 1
+      );
+
+      const queueCollapsed = main ? main.getAttribute("data-queue-collapsed") === "true" : false;
+      const queueStyle = queue ? win.getComputedStyle(queue) : null;
+      const queueHidden = Boolean(queueStyle && queueStyle.display === "none");
+      const queueOk = expectQueueCollapsed ? (queueCollapsed && queueHidden) : (!queueCollapsed && !queueHidden);
+
+      const checks = [
+        addCheck(listEl, noOverflowX, "Pas de débordement horizontal (écart : " + Math.round(overflowX) + " px)"),
+        addCheck(
+          listEl,
+          slotOk,
+          "Zone lecteur ≥ 200×200 (mesuré : " +
+            (slotRect ? Math.round(slotRect.width) + "×" + Math.round(slotRect.height) : "absent") +
+            ")"
+        ),
+        addCheck(listEl, slotVisible, "Zone lecteur entièrement visible dans la fenêtre"),
+        addCheck(
+          listEl,
+          queueOk,
+          expectQueueCollapsed
+            ? "File de séance repliée par défaut sur petit écran"
+            : "File de séance affichée par défaut sur bureau"
+        )
+      ];
+
+      const passed = checks.every(Boolean);
+      badgeEl.className = passed ? "status-ok" : "status-fail";
+      badgeEl.textContent = passed ? "OK" : "Échec";
+      return passed;
+    }
+
+    function runAll() {
+      const r1 = checkFrame("frame-800", "results-800", "badge-800", true);
+      const r2 = checkFrame("frame-1440", "results-1440", "badge-1440", false);
+      const summary = document.getElementById("summary");
+
+      if (r1 === null || r2 === null) {
+        summary.className = "status-warn";
+        summary.textContent = "Aperçus chargés (servez en HTTP local pour les assertions automatiques).";
+      } else if (r1 && r2) {
+        summary.className = "status-ok";
+        summary.textContent = "Toutes les vérifications 800×600 et 1440×900 ont réussi.";
+      } else {
+        summary.className = "status-fail";
+        summary.textContent = "Au moins une vérification a échoué.";
+      }
+    }
+
+    document.getElementById("frame-800").addEventListener("load", runAll);
+    document.getElementById("frame-1440").addEventListener("load", runAll);
+    document.getElementById("rerun-btn").addEventListener("click", runAll);
+  </script>
+</body>
+</html>

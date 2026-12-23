@@ -8,10 +8,6 @@ on:
 permissions:
   contents: read
 
-# T01 supprime cette dérogation dès que le projet Cargo existe.
-env:
-  ALLOW_DOCS_ONLY: 'true'
-
 jobs:
   verify:
     name: Vérification (${{ matrix.os }})
@@ -33,7 +29,8 @@ jobs:
       - name: Vérifier les documents et les modèles GitHub
         run: |
           for file in AGENTS.md README.md CONTRIBUTING.md SECURITY.md LICENSE CHANGELOG.md \
-            docs/PLAN.md docs/DECISIONS.md docs/ESSAI.md .github/pull_request_template.md \
+            docs/PLAN.md docs/DECISIONS.md docs/ESSAI.md docs/confidentialite.md \
+            .github/pull_request_template.md \
             .github/ISSUE_TEMPLATE/{config,bug,feature}.yml; do
             test -s "$file" || { echo "Fichier absent ou vide -- $file"; exit 1; }
           done
@@ -49,9 +46,6 @@ jobs:
             test -s src-tauri/Cargo.toml
             test -s src-tauri/Cargo.lock
             echo "rust=true" >> "$GITHUB_OUTPUT"
-          elif test "${ALLOW_DOCS_ONLY:-false}" = true && ! test -d src-tauri && ! test -f Cargo.toml; then
-            echo "rust=false" >> "$GITHUB_OUTPUT"
-            echo "Documents seuls. Aucun binaire compilé ni testé." >> "$GITHUB_STEP_SUMMARY"
           else
             echo "::error::Manifeste src-tauri/Cargo.toml absent"
             exit 1
@@ -78,6 +72,10 @@ jobs:
         working-directory: src-tauri
         run: |
           cargo fmt --check
-          cargo clippy --locked --all-targets -- -D warnings
-          cargo test --locked
+          cargo clippy --locked --all-targets --all-features -- -D warnings
+          cargo test --locked --all-features
           cargo build --locked
+
+      - name: Vérifier les tests UI hors ligne
+        run: |
+          node --input-type=module -e "import { runSearchTests } from './ui/tests/search.test.js'; import { runPlaylistsTests } from './ui/tests/playlists.test.js'; await runSearchTests(); await runPlaylistsTests(); console.log('UI_TESTS_OK');"

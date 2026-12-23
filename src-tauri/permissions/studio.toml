@@ -1,0 +1,30 @@
+[[permission]]
+identifier = "allow-studio-commands"
+description = "Autorise uniquement les commandes locales fermees pour la vue studio."
+commands.allow = [
+  "connect",
+  "disconnect",
+  "search",
+  "playlists",
+  "tracks",
+  "select",
+  "resize_player",
+  "close_player",
+  "ytm_open_login",
+  "ytm_hide_window",
+  "ytm_status",
+  "ytm_get_settings",
+  "ytm_set_audio_quality",
+  "provider_capabilities",
+  "local_import_files",
+  "local_import_folder",
+  "local_library",
+  "local_remove_track",
+  "local_history",
+  "local_lyrics",
+  "player_state",
+  "player_control",
+  "player_load_local",
+  "player_set_queue",
+  "player_resume_state",
+]
