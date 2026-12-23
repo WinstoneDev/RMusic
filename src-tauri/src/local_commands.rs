@@ -608,7 +608,9 @@ pub fn player_control(
     validate_tauri_caller(&webview, &request)?;
     let input: PlayerControlInput = parse_request_body(&request)?;
     if state.active_provider() == Some(ProviderId::YoutubeMusic) {
-        let _ = ytm.send_command(&app, &input.action, input.value);
+        if !ytm.send_command(&app, &input.action, input.value) {
+            return Err("player");
+        }
         if let Some(snap) = ytm.playback_snapshot(&app) {
             return Ok(snap);
         }

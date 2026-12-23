@@ -2,6 +2,11 @@
 
 ## Non publié
 
+### 0.2.2.0 — Jalon 4 · Priorité de la file unique & erreurs honnêtes
+- Correction de `handleManualNext()` (`ui/app.js`) : la file d’attente RMusic est désormais systématiquement prioritaire sur la commande `next` du fournisseur ; aucune avance silencieuse en cas d’échec ou de file vide.
+- Correction de `player_control` (`src-tauri/src/local_commands.rs`) : ne plus ignorer l’échec de `ytm.send_command(...)` (retourne `Err("player")` au lieu d’un faux succès).
+- Inversion et enrichissement du test de régression `ui/tests/queue-priority.test.js` (priorité file, file vide, échec de sélection).
+
 ### 0.2.1.0 — Jalon 3 · Connexion & bibliothèque automatique
 - Chargement automatique unique des playlists dès que l’autorisation catalogue est active (`playlistsAutoLoadedForSession` dans `ui/app.js`, réinitialisé à la déconnexion).
 - Libellé de compte honnête et distinct de la session du site (`Bibliothèque disponible` / `Connexion en cours…` / `Non connecté`).

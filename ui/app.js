@@ -1850,15 +1850,6 @@ function mountStudioUi() {
   }
 
   async function handleManualNext() {
-    if (uiState.playback && uiState.playback.capabilities && uiState.playback.capabilities.next) {
-      try {
-        const pb = await client.playerControl("next");
-        applyPlaybackState(pb);
-        return;
-      } catch (_err) {
-        // Fallback manuel
-      }
-    }
     const candidate = playlists.peekNextCandidate();
     if (!candidate) {
       els.liveStatus.textContent = "Aucun titre lisible suivant dans la file.";
@@ -1871,6 +1862,8 @@ function mountStudioUi() {
       playlists.markEntryCurrent(candidate.entryId);
       ensurePolling();
       client.playerState().then(applyPlaybackState).catch(() => {});
+    } else {
+      els.liveStatus.textContent = "Impossible de lancer le titre suivant.";
     }
     renderQueue();
   }
