@@ -2,6 +2,11 @@
 
 ## Non publié
 
+### 0.2.3.0 — Jalon 5 · Nouvel Accueil musical
+- En-tête d’accueil sobre (`Bonjour` / `Bonsoir`) avec raccourci direct `Explorer` (`ui/app.js`, `ui/styles.css`).
+- Section `Reprendre l’écoute` (1 clic vers la vue `Écoute`, sans recharger le morceau courant).
+- Affichage conditionnel des sections (`Vos playlists`, `Récemment écoutés`) sans bloc vide inutile ni affirmation de persistance non garantie.
+
 ### 0.2.2.0 — Jalon 4 · Priorité de la file unique & erreurs honnêtes
 - Correction de `handleManualNext()` (`ui/app.js`) : la file d’attente RMusic est désormais systématiquement prioritaire sur la commande `next` du fournisseur ; aucune avance silencieuse en cas d’échec ou de file vide.
 - Correction de `player_control` (`src-tauri/src/local_commands.rs`) : ne plus ignorer l’échec de `ytm.send_command(...)` (retourne `Err("player")` au lieu d’un faux succès).
