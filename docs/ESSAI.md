@@ -76,6 +76,8 @@ Appliquer [D10](DECISIONS.md#d10) et le [banc révisé](PLAN.md#refus-t01) sur l
 
 ### Validation de T01 sur Windows
 
+Prototype validé au commit `f5c3d88`.
+
 Windows x64, build 26300, WebView2 Evergreen 159.0.4402.78 et Rust 1.100.1. Le banc graphique renforcé a réussi (1 test en 14,48 s). Il couvre également l’amorçage, le chevauchement de navigations, la confirmation du chargement courant et une redirection autorisée achevée. Les vérifications du titre dans les rappels natifs et l’attente des lectures du témoin avant le contrôle final ont été relues et approuvées.
 
 Depuis `src-tauri/`, `cargo fmt --check`, `cargo clippy --locked --all-targets -- -D warnings`, `cargo test --locked` et `cargo build --locked` ont réussi. Trois tests de navigation passent et le test graphique s’exécute séparément. `cargo audit` et `cargo deny check` ont réussi. `actionlint` a validé le workflow. Les exécutions du workflow hébergé restent à vérifier.
