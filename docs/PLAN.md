@@ -66,7 +66,7 @@ Feu vert reçu. Prévoir jusqu’à 12 h de travail séquentiel, hors validation
 | [x] T07 · Interface, 4 h | ui/{index.html,styles.css,app.js}, ui/tests/layout.html | T05 favorable | Données fictives, clavier, focus, états vide et erreur, lecteur réservé visible à 800 × 600 et 1440 × 900. | T06 |
 | [x] T08 · API, 4 h | R/{lib,api}.rs, S/tests/api.rs | T06 | Trois méthodes avec réponses fictives, ordre, pagination, erreurs de quota et session expirée vérifiés. | T09 |
 | [x] T09 · File de séance, 3 h | ui/queue.js, ui/tests/queue.html | T07 | Déplacer, regrouper, annoter et retirer des entrées en mémoire sans modifier la source, préserver les doublons. | T08 |
-| [ ] T10 · Isolation, 4 h | R/{lib,commands,player}.rs, S/{build.rs,tauri.conf.json,capabilities/studio.json,permissions/studio.toml,tests/ipc.rs} | T07, T08 | Tester les sept commandes, rejet des origines distantes et sous-trames, références périmées, URL injectée et accès après déconnexion. Vérifier qu’aucune réponse IPC ne contient le jeton factice. | — |
+| [x] T10 · Isolation, 4 h | R/{lib,commands,player}.rs, S/{build.rs,tauri.conf.json,capabilities/studio.json,permissions/studio.toml,tests/ipc.rs} | T07, T08 | Tester les sept commandes, rejet des origines distantes et sous-trames, références périmées, URL injectée et accès après déconnexion. Vérifier qu’aucune réponse IPC ne contient le jeton factice. | — |
 
 ### J3 · Parcours Windows
 

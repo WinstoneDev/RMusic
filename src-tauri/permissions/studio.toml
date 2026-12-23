@@ -1,0 +1,12 @@
+[[permission]]
+identifier = "allow-studio-commands"
+description = "Autorise uniquement les sept commandes locales fermees pour la vue studio."
+commands.allow = [
+  "connect",
+  "disconnect",
+  "search",
+  "playlists",
+  "tracks",
+  "select",
+  "close_player",
+]

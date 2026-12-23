@@ -8,6 +8,7 @@
 - Ajout de l’interface studio originale (`ui/studio.html`, `ui/styles.css`, `ui/app.js`, `ui/tests/layout.html`, T07) avec données fictives, navigation clavier et états normal/vide/erreur (`ui/index.html` conservé pour le banc T04).
 - Ajout du client API YouTube Data v3 en mémoire (`src-tauri/src/api.rs`, `src-tauri/tests/api.rs`, T08) limité aux trois méthodes de D13 avec références/curseurs opaques et erreurs fermées.
 - Ajout du module de file de séance en mémoire (`ui/queue.js`, `ui/tests/queue.html`, T09) préservant les doublons et l’immutabilité des sources.
+- Ajout des sept commandes studio fermées et des capacités/permissions isolées (`src-tauri/src/commands.rs`, `src-tauri/capabilities/studio.json`, `src-tauri/permissions/studio.toml`, `src-tauri/tests/ipc.rs`, T10) clôturant J2.
 
 - Ajout du banc MSIX qui vérifie l’identité effective d’un processus Windows avant l’essai du lecteur.
 - Ajout du prototype Tauri sous Windows et du banc WebView2 qui vérifie le refus des redirections principales.

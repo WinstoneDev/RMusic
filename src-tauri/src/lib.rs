@@ -1,5 +1,6 @@
 pub mod api;
 pub mod auth;
+pub mod commands;
 pub mod navigation;
 mod platform;
 #[cfg(feature = "player-bench")]
