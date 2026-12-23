@@ -1,12 +1,9 @@
 /*
  * Test de régression hors ligne du bouton Suivant (`handleManualNext` dans `ui/app.js`).
  *
- * Reproduit le défaut identifié lors de l'audit de 0.1.8.1 :
- * tant que `capabilities.next === true`, `handleManualNext()` délègue au
- * fournisseur et retourne immédiatement sans consulter la file RMusic.
- *
- * Au Jalon 4 (0.2.2.0), la file RMusic deviendra prioritaire et l'assertion
- * ci-dessous devra être inversée pour exiger `selectedRef === "trk_B"`.
+ * Vérifie depuis le Jalon 4 (0.2.2.0) que la file d'attente RMusic est
+ * systématiquement prioritaire sur la commande `next` du fournisseur, et que
+ * l'absence de titre suivant ou l'échec de sélection sont signalés honnêtement.
  */
 import fs from "node:fs";
 import path from "node:path";
@@ -30,8 +27,9 @@ function extractHandleManualNext(code) {
   return code.slice(start, end);
 }
 
-async function runCase(capabilitiesNext) {
+async function runCase({ capabilitiesNext, candidate, selectOk = true }) {
   const calls = [];
+  const liveStatus = { textContent: "" };
   const fnSource = extractHandleManualNext(source);
   const build = new Function(
     "uiState",
@@ -61,7 +59,7 @@ async function runCase(capabilitiesNext) {
     },
     {
       peekNextCandidate() {
-        return { entryId: "entry_b", track: { trackRef: "trk_B", title: "B" } };
+        return candidate;
       },
       markEntryCurrent(id) {
         calls.push({ kind: "queue_mark", id });
@@ -70,40 +68,54 @@ async function runCase(capabilitiesNext) {
     {
       async selectTrack(track) {
         calls.push({ kind: "select_track", trackRef: track.trackRef });
-        return { ok: true };
+        return selectOk ? { ok: true } : { ok: false, code: "player" };
       },
     },
-    { liveStatus: { textContent: "" } },
+    { liveStatus },
     () => {},
     () => {},
     () => {}
   );
   await fn();
-  return calls;
+  return { calls, liveStatus: liveStatus.textContent };
 }
 
 async function main() {
-  const withProviderNext = await runCase(true);
+  const queueEntry = { entryId: "entry_b", track: { trackRef: "trk_B", title: "B" } };
+
+  // 1. Même si capabilities.next === true, la file RMusic gagne.
+  const withProviderNext = await runCase({ capabilitiesNext: true, candidate: queueEntry });
   assert(
-    withProviderNext.some((c) => c.kind === "provider_control" && c.action === "next"),
-    "avec capabilities.next=true, le fournisseur est appelé"
+    !withProviderNext.calls.some((c) => c.kind === "provider_control"),
+    "avec capabilities.next=true, le fournisseur ne doit pas court-circuiter la file RMusic"
   );
   assert(
-    !withProviderNext.some((c) => c.kind === "select_track" && c.trackRef === "trk_B"),
-    "KNOWN_BUG_JALON_4: avec capabilities.next=true, la file RMusic (trk_B) est actuellement ignorée"
+    withProviderNext.calls.some((c) => c.kind === "select_track" && c.trackRef === "trk_B"),
+    "avec capabilities.next=true, la file RMusic (trk_B) doit être sélectionnée"
+  );
+  assert(
+    withProviderNext.calls.some((c) => c.kind === "queue_mark" && c.id === "entry_b"),
+    "avec capabilities.next=true, entry_b doit être marquée courante"
   );
 
-  const withoutProviderNext = await runCase(false);
-  assert(
-    withoutProviderNext.some((c) => c.kind === "select_track" && c.trackRef === "trk_B"),
-    "avec capabilities.next=false, la file RMusic (trk_B) est sélectionnée"
-  );
-  assert(
-    withoutProviderNext.some((c) => c.kind === "queue_mark" && c.id === "entry_b"),
-    "avec capabilities.next=false, la file est mise à jour sur entry_b"
-  );
+  // 2. File vide : aucun saut aléatoire vers le fournisseur.
+  const emptyQueue = await runCase({ capabilitiesNext: true, candidate: null });
+  assert(emptyQueue.calls.length === 0, "file vide : aucune commande envoyée");
+  assert(emptyQueue.liveStatus.includes("Aucun titre"), "file vide : message explicite");
 
-  console.log("OK regression handleManualNext (known bug reproduced for Jalon 4)");
+  // 3. Échec de sélection : la file n'avance pas.
+  const failedSelect = await runCase({
+    capabilitiesNext: true,
+    candidate: queueEntry,
+    selectOk: false,
+  });
+  assert(
+    !failedSelect.calls.some((c) => c.kind === "queue_mark"),
+    "échec de sélection : la file ne doit pas avancer"
+  );
+  assert(failedSelect.liveStatus.includes("Impossible"), "échec de sélection : message explicite");
+
+  console.log("OK queue priority enforced (provider next bypassed, empty & failure handled)");
   console.log("ALL_QUEUE_PRIORITY_REGRESSION_TESTS_OK");
 }
 
