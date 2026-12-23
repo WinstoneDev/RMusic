@@ -299,6 +299,127 @@ impl StudioState {
     }
 }
 
+/// Placeholder transport until an approved HTTPS client is wired.
+/// Always fails closed with `offline` instead of making unverified calls.
+struct UnconfiguredTransport;
+
+impl HttpTransport for UnconfiguredTransport {
+    fn get(
+        &self,
+        _url: &url::Url,
+        _bearer_header: &str,
+    ) -> Result<crate::api::HttpResponse, ApiError> {
+        Err(ApiError::Offline)
+    }
+}
+
+fn validate_tauri_caller(
+    webview: &tauri::Webview,
+    request: &tauri::ipc::Request<'_>,
+) -> Result<(), &'static str> {
+    let url = webview.url().map_err(|_| ApiError::Invalid.as_code())?;
+    let host = url.host_str().ok_or_else(|| ApiError::Invalid.as_code())?;
+    let page_origin = match url.port() {
+        Some(port) => format!("{}://{host}:{port}", url.scheme()),
+        None => format!("{}://{host}", url.scheme()),
+    };
+    validate_caller(webview.label(), true, &page_origin)?;
+
+    if let Some(header) = request.headers().get("origin") {
+        let origin_str = header.to_str().map_err(|_| ApiError::Invalid.as_code())?;
+        validate_caller(webview.label(), true, origin_str)?;
+    }
+    Ok(())
+}
+
+fn parse_request_body<T: serde::de::DeserializeOwned>(
+    request: &tauri::ipc::Request<'_>,
+) -> Result<T, &'static str> {
+    match request.body() {
+        tauri::ipc::InvokeBody::Json(value) => {
+            serde_json::from_value(value.clone()).map_err(|_| ApiError::Invalid.as_code())
+        }
+        tauri::ipc::InvokeBody::Raw(_) => Err(ApiError::Invalid.as_code()),
+    }
+}
+
+#[tauri::command]
+pub fn connect(
+    webview: tauri::Webview,
+    request: tauri::ipc::Request<'_>,
+    state: tauri::State<'_, StudioState>,
+) -> Result<StatusResponse, &'static str> {
+    validate_tauri_caller(&webview, &request)?;
+    let _input: EmptyInput = parse_request_body(&request)?;
+    state.connect()
+}
+
+#[tauri::command]
+pub fn disconnect(
+    webview: tauri::Webview,
+    request: tauri::ipc::Request<'_>,
+    state: tauri::State<'_, StudioState>,
+) -> Result<StatusResponse, &'static str> {
+    validate_tauri_caller(&webview, &request)?;
+    let _input: EmptyInput = parse_request_body(&request)?;
+    state.disconnect()
+}
+
+#[tauri::command]
+pub fn search(
+    webview: tauri::Webview,
+    request: tauri::ipc::Request<'_>,
+    state: tauri::State<'_, StudioState>,
+) -> Result<PageDto<TrackDto>, &'static str> {
+    validate_tauri_caller(&webview, &request)?;
+    let input: SearchInput = parse_request_body(&request)?;
+    state.search(&UnconfiguredTransport, input, Instant::now())
+}
+
+#[tauri::command]
+pub fn playlists(
+    webview: tauri::Webview,
+    request: tauri::ipc::Request<'_>,
+    state: tauri::State<'_, StudioState>,
+) -> Result<PageDto<PlaylistDto>, &'static str> {
+    validate_tauri_caller(&webview, &request)?;
+    let input: PlaylistsInput = parse_request_body(&request)?;
+    state.playlists(&UnconfiguredTransport, input, Instant::now())
+}
+
+#[tauri::command]
+pub fn tracks(
+    webview: tauri::Webview,
+    request: tauri::ipc::Request<'_>,
+    state: tauri::State<'_, StudioState>,
+) -> Result<PageDto<TrackDto>, &'static str> {
+    validate_tauri_caller(&webview, &request)?;
+    let input: TracksInput = parse_request_body(&request)?;
+    state.tracks(&UnconfiguredTransport, input, Instant::now())
+}
+
+#[tauri::command]
+pub fn select(
+    webview: tauri::Webview,
+    request: tauri::ipc::Request<'_>,
+    state: tauri::State<'_, StudioState>,
+) -> Result<StatusResponse, &'static str> {
+    validate_tauri_caller(&webview, &request)?;
+    let input: SelectInput = parse_request_body(&request)?;
+    state.select(input, Instant::now())
+}
+
+#[tauri::command]
+pub fn close_player(
+    webview: tauri::Webview,
+    request: tauri::ipc::Request<'_>,
+    state: tauri::State<'_, StudioState>,
+) -> Result<StatusResponse, &'static str> {
+    validate_tauri_caller(&webview, &request)?;
+    let _input: EmptyInput = parse_request_body(&request)?;
+    state.close_player()
+}
+
 fn validate_ref(reference: &str) -> Result<(), &'static str> {
     if reference.is_empty()
         || reference.len() > MAX_REF_CHARS

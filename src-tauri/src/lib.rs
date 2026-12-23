@@ -17,6 +17,16 @@ pub fn has_identity_bench_package() -> bool {
 
 pub fn run() {
     let result = tauri::Builder::default()
+        .manage(commands::StudioState::new())
+        .invoke_handler(tauri::generate_handler![
+            commands::connect,
+            commands::disconnect,
+            commands::search,
+            commands::playlists,
+            commands::tracks,
+            commands::select,
+            commands::close_player,
+        ])
         .setup(|app| {
             window::open(app.handle(), None, None)?;
             Ok(())

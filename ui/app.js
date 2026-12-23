@@ -1,184 +1,292 @@
-"use strict";
+/* RMusic Studio — Contrôleur de recherche, compte et interface locale (T11). */
+import {
+  createStudioClient,
+  errorMessageFor,
+  MAX_QUERY_CHARS,
+  normalizeErrorCode,
+} from "./client.js";
 
-/* RMusic Studio — Interface de démonstration locale (données fictives uniquement) */
-(() => {
-  const COMPACT_BREAKPOINT = 1024;
-  const MAX_QUERY_LENGTH = 200;
+const COMPACT_BREAKPOINT = 1024;
 
-  // Données entièrement fictives (aucun identifiant vidéo réel).
-  const MOCK_PLAYLISTS = [
-    {
-      playlistRef: "mock-pl-001",
-      title: "Studio nocturne",
-      visibility: "Privée",
-      tracks: [
-        {
-          trackRef: "mock-trk-101",
-          title: "Nocturne du port",
-          channel: "Camille Laurent",
-          duration: "3:42",
-          availability: "candidate"
-        },
-        {
-          trackRef: "mock-trk-102",
-          title: "Signal analogique",
-          channel: "Atelier Boréal",
-          duration: "4:15",
-          availability: "candidate"
-        },
-        {
-          trackRef: "mock-trk-103",
-          title: "Pluie sur verre (version maquette)",
-          channel: "Méridien Nord",
-          duration: "2:58",
-          availability: "unavailable"
-        }
-      ]
-    },
-    {
-      playlistRef: "mock-pl-002",
-      title: "Concentration — Matin",
-      visibility: "Privée",
-      tracks: [
-        {
-          trackRef: "mock-trk-201",
-          title: "Cadence claire",
-          channel: "Ensemble Ardoise",
-          duration: "5:04",
-          availability: "candidate"
-        },
-        {
-          trackRef: "mock-trk-202",
-          title: "Brouillard d’octobre",
-          channel: "Lucie Moreau",
-          duration: "3:36",
-          availability: "candidate"
-        }
-      ]
-    },
-    {
-      playlistRef: "mock-pl-003",
-      title: "Séance acoustique",
-      visibility: "Publique",
-      tracks: [
-        {
-          trackRef: "mock-trk-301",
-          title: "Corde à vide",
-          channel: "Julien Delacroix",
-          duration: "4:08",
-          availability: "candidate"
-        },
-        {
-          trackRef: "mock-trk-302",
-          title: "Matin sur l’eau",
-          channel: "Camille Laurent",
-          duration: "3:51",
-          availability: "candidate"
-        }
-      ]
-    }
-  ];
-
-  const MOCK_SEARCH_CATALOG = [
-    {
-      trackRef: "mock-trk-101",
-      title: "Nocturne du port",
-      channel: "Camille Laurent",
-      duration: "3:42",
-      availability: "candidate"
-    },
-    {
-      trackRef: "mock-trk-102",
-      title: "Signal analogique",
-      channel: "Atelier Boréal",
-      duration: "4:15",
-      availability: "candidate"
-    },
-    {
-      trackRef: "mock-trk-201",
-      title: "Cadence claire",
-      channel: "Ensemble Ardoise",
-      duration: "5:04",
-      availability: "candidate"
-    },
-    {
-      trackRef: "mock-trk-202",
-      title: "Brouillard d’octobre",
-      channel: "Lucie Moreau",
-      duration: "3:36",
-      availability: "candidate"
-    },
-    {
-      trackRef: "mock-trk-301",
-      title: "Corde à vide",
-      channel: "Julien Delacroix",
-      duration: "4:08",
-      availability: "candidate"
-    },
-    {
-      trackRef: "mock-trk-303",
-      title: "Horizon de craie",
-      channel: "Studio Lisière",
-      duration: "3:29",
-      availability: "candidate"
-    },
-    {
-      trackRef: "mock-trk-103",
-      title: "Pluie sur verre (version maquette)",
-      channel: "Méridien Nord",
-      duration: "2:58",
-      availability: "unavailable"
-    }
-  ];
-
-  const INITIAL_QUEUE = [
-    {
-      queueId: "q-1",
-      trackRef: "mock-trk-101",
-      title: "Nocturne du port",
-      channel: "Camille Laurent",
-      duration: "3:42",
-      note: "Ouverture douce"
-    },
-    {
-      queueId: "q-2",
-      trackRef: "mock-trk-201",
-      title: "Cadence claire",
-      channel: "Ensemble Ardoise",
-      duration: "5:04",
-      note: ""
-    },
-    {
-      queueId: "q-3",
-      trackRef: "mock-trk-101",
-      title: "Nocturne du port",
-      channel: "Camille Laurent",
-      duration: "3:42",
-      note: "Rappel (doublon conservé)"
-    }
-  ];
+/**
+ * Crée un contrôleur asynchrone sans dépendance au DOM.
+ * Ignore toute réponse tardive après une nouvelle recherche, une sélection
+ * concurrente ou une déconnexion.
+ */
+export function createStudioController(client, onChange = () => {}) {
+  let sessionEpoch = 0;
+  let searchEpoch = 0;
+  let selectEpoch = 0;
 
   const state = {
-    viewMode: "normal", // "normal" | "empty" | "error"
-    connected: true,
-    selectedPlaylistRef: "mock-pl-001",
+    connected: false,
+    busy: false,
     catalogSource: "search", // "search" | "playlist"
     lastQuery: "",
-    searchResults: MOCK_SEARCH_CATALOG.slice(),
+    searchResults: [],
+    searchNext: null,
     selectedTrack: null,
-    queue: INITIAL_QUEUE.map((item) => ({ ...item })),
-    queueSeq: 4,
+    playlists: [],
+    playlistsNext: null,
+    selectedPlaylistRef: null,
+    errorCode: null,
+    errorMessage: null,
+    notice: "Connectez-vous pour rechercher ou consulter vos playlists.",
+  };
+
+  function emit() {
+    onChange(getSnapshot());
+  }
+
+  function getSnapshot() {
+    return {
+      connected: state.connected,
+      busy: state.busy,
+      catalogSource: state.catalogSource,
+      lastQuery: state.lastQuery,
+      searchResults: state.searchResults.slice(),
+      searchNext: state.searchNext,
+      selectedTrack: state.selectedTrack ? { ...state.selectedTrack } : null,
+      playlists: state.playlists.slice(),
+      playlistsNext: state.playlistsNext,
+      selectedPlaylistRef: state.selectedPlaylistRef,
+      errorCode: state.errorCode,
+      errorMessage: state.errorMessage,
+      notice: state.notice,
+    };
+  }
+
+  function purgeLocalSession(reasonMessage) {
+    sessionEpoch += 1;
+    searchEpoch += 1;
+    selectEpoch += 1;
+    state.connected = false;
+    state.busy = false;
+    state.catalogSource = "search";
+    state.lastQuery = "";
+    state.searchResults = [];
+    state.searchNext = null;
+    state.selectedTrack = null;
+    state.playlists = [];
+    state.playlistsNext = null;
+    state.selectedPlaylistRef = null;
+    state.notice = reasonMessage;
+  }
+
+  function applyError(code) {
+    const normalized = normalizeErrorCode(code);
+    state.errorCode = normalized;
+    state.errorMessage = errorMessageFor(normalized);
+    if (normalized === "signed_out") {
+      purgeLocalSession(state.errorMessage);
+    } else {
+      state.busy = false;
+      state.notice = state.errorMessage;
+    }
+    return normalized;
+  }
+
+  async function connect() {
+    const opEpoch = ++sessionEpoch;
+    searchEpoch += 1;
+    selectEpoch += 1;
+    state.busy = true;
+    state.errorCode = null;
+    state.errorMessage = null;
+    state.notice = "Connexion en cours…";
+    emit();
+
+    try {
+      await client.connect();
+      if (opEpoch !== sessionEpoch) {
+        return { dropped: true };
+      }
+      state.connected = true;
+      state.busy = false;
+      state.notice = "Connecté en lecture seule (mémoire uniquement).";
+      emit();
+      return { ok: true };
+    } catch (err) {
+      if (opEpoch !== sessionEpoch) {
+        return { dropped: true };
+      }
+      const code = applyError(err);
+      emit();
+      return { ok: false, code };
+    }
+  }
+
+  async function disconnect() {
+    // Purge locale immédiate pour éviter tout affichage ou sélection périmée.
+    purgeLocalSession("Déconnecté. Résultats, playlists et lecteur purgés.");
+    const opSession = sessionEpoch;
+    state.errorCode = null;
+    state.errorMessage = null;
+    emit();
+
+    try {
+      await client.disconnect();
+      return { ok: true };
+    } catch (err) {
+      if (opSession !== sessionEpoch) {
+        return { dropped: true };
+      }
+      const code = normalizeErrorCode(err);
+      state.notice = "Session locale purgée. " + errorMessageFor(code);
+      emit();
+      return { ok: false, code };
+    }
+  }
+
+  async function search(rawQuery, cursor = null) {
+    const query = typeof rawQuery === "string" ? rawQuery.trim() : "";
+    if (query.length === 0 || [...query].length > MAX_QUERY_CHARS) {
+      state.errorCode = "invalid";
+      state.errorMessage =
+        query.length === 0
+          ? "Saisissez un terme de recherche avant de valider."
+          : "Requête trop longue (200 caractères maximum).";
+      state.notice = state.errorMessage;
+      emit();
+      return { ok: false, code: "invalid" };
+    }
+
+    if (!state.connected) {
+      applyError("signed_out");
+      emit();
+      return { ok: false, code: "signed_out" };
+    }
+
+    const opSession = sessionEpoch;
+    const opSearch = ++searchEpoch;
+    state.busy = true;
+    state.catalogSource = "search";
+    state.lastQuery = query;
+    state.errorCode = null;
+    state.errorMessage = null;
+    state.notice = "Recherche en cours pour « " + query + " »…";
+    emit();
+
+    try {
+      const page = await client.search(query, cursor);
+      if (opSession !== sessionEpoch || opSearch !== searchEpoch) {
+        return { dropped: true };
+      }
+      state.busy = false;
+      state.searchResults = cursor === null ? page.items.slice() : state.searchResults.concat(page.items);
+      state.searchNext = page.next;
+      state.notice =
+        state.searchResults.length + " résultat(s) affiché(s) pour « " + query + " ».";
+      emit();
+      return { ok: true, items: state.searchResults.slice(), next: state.searchNext };
+    } catch (err) {
+      if (opSession !== sessionEpoch || opSearch !== searchEpoch) {
+        return { dropped: true };
+      }
+      const code = applyError(err);
+      emit();
+      return { ok: false, code };
+    }
+  }
+
+  async function selectTrack(track) {
+    if (!track || typeof track.trackRef !== "string") {
+      applyError("invalid");
+      emit();
+      return { ok: false, code: "invalid" };
+    }
+    if (track.availability === "unavailable") {
+      state.errorCode = "unavailable";
+      state.errorMessage = errorMessageFor("unavailable");
+      state.notice = "Titre indisponible : " + track.title + ".";
+      emit();
+      return { ok: false, code: "unavailable" };
+    }
+    if (!state.connected) {
+      applyError("signed_out");
+      emit();
+      return { ok: false, code: "signed_out" };
+    }
+
+    const opSession = sessionEpoch;
+    const opSelect = ++selectEpoch;
+    state.errorCode = null;
+    state.errorMessage = null;
+    state.notice = "Ouverture de « " + track.title + " » dans la zone lecteur…";
+    emit();
+
+    try {
+      await client.select(track.trackRef);
+      if (opSession !== sessionEpoch || opSelect !== selectEpoch) {
+        return { dropped: true };
+      }
+      state.selectedTrack = { ...track };
+      state.notice = "Lecteur préparé pour « " + track.title + " » (sans quitter RMusic).";
+      emit();
+      return { ok: true };
+    } catch (err) {
+      if (opSession !== sessionEpoch || opSelect !== selectEpoch) {
+        return { dropped: true };
+      }
+      const code = applyError(err);
+      emit();
+      return { ok: false, code };
+    }
+  }
+
+  async function closePlayer() {
+    const opSelect = ++selectEpoch;
+    state.selectedTrack = null;
+    state.errorCode = null;
+    state.errorMessage = null;
+    state.notice = "Zone lecteur libérée.";
+    emit();
+
+    try {
+      await client.closePlayer();
+      return { ok: true };
+    } catch (err) {
+      if (opSelect !== selectEpoch) {
+        return { dropped: true };
+      }
+      const code = normalizeErrorCode(err);
+      state.notice = "Zone lecteur libérée. " + errorMessageFor(code);
+      emit();
+      return { ok: false, code };
+    }
+  }
+
+  return Object.freeze({
+    getSnapshot,
+    connect,
+    disconnect,
+    search,
+    selectTrack,
+    closePlayer,
+  });
+}
+
+function mountStudioUi() {
+  const main = document.getElementById("studio-main");
+  if (!main) {
+    return;
+  }
+
+  const uiState = {
+    queue: [],
+    queueSeq: 1,
     queueCollapsed: window.innerWidth <= COMPACT_BREAKPOINT,
-    userToggledQueue: false
+    userToggledQueue: false,
+    pendingFocusKey: null,
   };
 
   const els = {
-    main: document.getElementById("studio-main"),
+    main,
     searchForm: document.getElementById("search-form"),
     searchInput: document.getElementById("search-input"),
+    searchSubmit: document.getElementById("search-submit"),
     accountBadge: document.getElementById("account-badge"),
     accountToggle: document.getElementById("account-toggle"),
-    stateButtons: Array.from(document.querySelectorAll("[data-state-btn]")),
     liveStatus: document.getElementById("live-status"),
     queueToggle: document.getElementById("queue-toggle"),
     playlistsCount: document.getElementById("playlists-count"),
@@ -193,12 +301,12 @@
     catalogCount: document.getElementById("catalog-count"),
     catalogBody: document.getElementById("catalog-body"),
     queueCount: document.getElementById("queue-count"),
-    queueBody: document.getElementById("queue-body")
+    queueBody: document.getElementById("queue-body"),
+    stateButtons: Array.from(document.querySelectorAll("[data-state-btn]")),
   };
 
-  function announce(message) {
-    els.liveStatus.textContent = message;
-  }
+  const client = createStudioClient();
+  const controller = createStudioController(client, renderAll);
 
   function clearChildren(node) {
     while (node.firstChild) {
@@ -245,32 +353,26 @@
   }
 
   function syncQueueLayout() {
-    els.main.setAttribute("data-queue-collapsed", state.queueCollapsed ? "true" : "false");
-    els.queueToggle.setAttribute("aria-expanded", state.queueCollapsed ? "false" : "true");
-    els.queueToggle.textContent = state.queueCollapsed ? "Afficher la file" : "Replier la file";
+    els.main.setAttribute("data-queue-collapsed", uiState.queueCollapsed ? "true" : "false");
+    els.queueToggle.setAttribute("aria-expanded", uiState.queueCollapsed ? "false" : "true");
+    els.queueToggle.textContent = uiState.queueCollapsed ? "Afficher la file" : "Replier la file";
   }
 
-  function renderAccount() {
-    els.accountBadge.setAttribute("data-connected", state.connected ? "true" : "false");
-    els.accountBadge.textContent = state.connected ? "Connecté (simulé)" : "Déconnecté";
-    els.accountToggle.setAttribute("aria-pressed", state.connected ? "true" : "false");
-    els.accountToggle.textContent = state.connected ? "Se déconnecter" : "Se connecter";
+  function renderAccount(snapshot) {
+    els.accountBadge.setAttribute("data-connected", snapshot.connected ? "true" : "false");
+    els.accountBadge.textContent = snapshot.connected ? "Connecté" : "Déconnecté";
+    els.accountToggle.setAttribute("aria-pressed", snapshot.connected ? "true" : "false");
+    els.accountToggle.textContent = snapshot.connected ? "Se déconnecter" : "Se connecter";
+    els.searchSubmit.disabled = snapshot.busy;
   }
 
-  function renderStateButtons() {
-    for (const btn of els.stateButtons) {
-      const isCurrent = btn.getAttribute("data-state-btn") === state.viewMode;
-      btn.setAttribute("aria-pressed", isCurrent ? "true" : "false");
-    }
-  }
-
-  function renderPlayerSlot() {
-    if (!state.selectedTrack) {
+  function renderPlayerSlot(snapshot) {
+    if (!snapshot.selectedTrack) {
       els.playerSlot.setAttribute("data-has-track", "false");
       els.playerSlotEyebrow.textContent = "En attente de sélection";
       els.playerSlotTitle.textContent = "Aucun titre sélectionné";
       els.playerSlotChannel.textContent =
-        "Choisissez un titre dans les résultats ou une playlist pour préparer cette zone.";
+        "Choisissez un titre dans les résultats pour préparer cette zone.";
       els.playerMetaNote.textContent =
         "Contrôles et attribution officiels préservés ici, sans superposition.";
       els.playerClose.disabled = true;
@@ -278,50 +380,100 @@
     }
 
     els.playerSlot.setAttribute("data-has-track", "true");
-    els.playerSlotEyebrow.textContent = "Sélection simulée · Lecteur officiel";
-    els.playerSlotTitle.textContent = state.selectedTrack.title;
-    els.playerSlotChannel.textContent =
-      state.selectedTrack.channel + " · " + state.selectedTrack.duration + " · Réf. fictive";
+    els.playerSlotEyebrow.textContent = "Lecteur officiel · RMusic";
+    els.playerSlotTitle.textContent = snapshot.selectedTrack.title;
+    els.playerSlotChannel.textContent = snapshot.selectedTrack.channel;
     els.playerMetaNote.textContent =
-      "Zone réservée active pour « " + state.selectedTrack.title + " » (lecture non lancée en maquette).";
+      "Zone réservée active pour « " + snapshot.selectedTrack.title + " ».";
     els.playerClose.disabled = false;
   }
 
-  function renderPlaylists() {
+  function renderPlaylists(snapshot) {
     clearChildren(els.playlistsBody);
+    els.playlistsCount.textContent = String(snapshot.playlists.length);
 
-    if (state.viewMode === "error") {
-      els.playlistsCount.textContent = "0";
-      els.playlistsBody.appendChild(
-        createErrorCard(
-          "Impossible de charger les playlists",
-          "Erreur simulée (quota atteint ou réseau indisponible). Aucune donnée réelle sollicitée.",
-          "Revenir à l’état normal",
-          () => setViewMode("normal")
-        )
-      );
-      return;
-    }
-
-    if (!state.connected) {
-      els.playlistsCount.textContent = "0";
+    if (!snapshot.connected) {
       els.playlistsBody.appendChild(
         createStateCard(
           "Compte déconnecté",
-          "Connectez-vous (état simulé) pour afficher vos playlists en lecture seule.",
-          "Se connecter (simulé)",
-          toggleConnection
+          "Connectez-vous pour charger vos playlists en lecture seule (T12).",
+          "Se connecter",
+          () => controller.connect()
         )
       );
       return;
     }
 
-    if (state.viewMode === "empty") {
-      els.playlistsCount.textContent = "0";
-      els.playlistsBody.appendChild(
+    els.playlistsBody.appendChild(
+      createStateCard(
+        "Playlists disponibles après T12",
+        "La navigation paginée des playlists sera branchée à l’étape suivante.",
+        null,
+        null
+      )
+    );
+    els.playlistsBody.appendChild(
+      el(
+        "p",
+        "session-hint",
+        "Lecture seule en mémoire. Pour révoquer un accès Google, ouvrez les paramètres de votre compte."
+      )
+    );
+  }
+
+  function addToQueue(track) {
+    uiState.queue.push({
+      queueId: "q-" + uiState.queueSeq++,
+      trackRef: track.trackRef,
+      title: track.title,
+      channel: track.channel,
+      note: "",
+    });
+    renderQueue();
+    els.liveStatus.textContent = "Ajouté à la file de séance : " + track.title + ".";
+  }
+
+  function renderCatalog(snapshot) {
+    clearChildren(els.catalogBody);
+    els.catalogHeading.textContent = snapshot.lastQuery
+      ? "Résultats pour « " + snapshot.lastQuery + " »"
+      : "Résultats de recherche";
+
+    if (snapshot.errorMessage) {
+      els.catalogCount.textContent = "0";
+      els.catalogBody.appendChild(
+        createErrorCard(
+          "Action impossible",
+          snapshot.errorMessage,
+          snapshot.errorCode === "signed_out" ? "Se connecter" : "Réessayer",
+          () => {
+            if (snapshot.errorCode === "signed_out") {
+              controller.connect();
+            } else if (snapshot.lastQuery) {
+              controller.search(snapshot.lastQuery);
+            }
+          }
+        )
+      );
+      return;
+    }
+
+    if (snapshot.busy) {
+      els.catalogCount.textContent = "…";
+      els.catalogBody.appendChild(
+        createStateCard("Chargement en cours", snapshot.notice, null, null)
+      );
+      return;
+    }
+
+    if (snapshot.searchResults.length === 0) {
+      els.catalogCount.textContent = "0";
+      els.catalogBody.appendChild(
         createStateCard(
-          "Aucune playlist",
-          "Votre compte simulé ne contient aucune playlist pour le moment.",
+          snapshot.lastQuery ? "Aucun résultat" : "Recherche manuelle",
+          snapshot.lastQuery
+            ? "Aucun titre retourné pour cette requête."
+            : "Saisissez un morceau ou un artiste puis validez avec Rechercher.",
           null,
           null
         )
@@ -329,163 +481,33 @@
       return;
     }
 
-    els.playlistsCount.textContent = String(MOCK_PLAYLISTS.length);
+    els.catalogCount.textContent = String(snapshot.searchResults.length);
     const list = el("ul", "item-list");
 
-    for (const pl of MOCK_PLAYLISTS) {
-      const li = document.createElement("li");
-      const btn = el("button", "playlist-btn");
-      btn.type = "button";
-      const isSelected = state.catalogSource === "playlist" && state.selectedPlaylistRef === pl.playlistRef;
-      btn.setAttribute("aria-current", isSelected ? "true" : "false");
-
-      btn.appendChild(el("span", "playlist-title", pl.title));
-      btn.appendChild(
-        el("span", "playlist-meta", pl.visibility + " · " + pl.tracks.length + " titres")
-      );
-
-      btn.addEventListener("click", () => {
-        state.selectedPlaylistRef = pl.playlistRef;
-        state.catalogSource = "playlist";
-        announce("Playlist affichée : " + pl.title + ".");
-        renderPlaylists();
-        renderCatalog();
-      });
-
-      li.appendChild(btn);
-      list.appendChild(li);
-    }
-
-    els.playlistsBody.appendChild(list);
-    els.playlistsBody.appendChild(
-      el(
-        "p",
-        "session-hint",
-        "Lecture seule en mémoire. Pour révoquer un accès réel, utilisez les paramètres de votre compte Google."
-      )
-    );
-  }
-
-  function getActiveCatalogTracks() {
-    if (state.catalogSource === "playlist") {
-      const found = MOCK_PLAYLISTS.find((pl) => pl.playlistRef === state.selectedPlaylistRef);
-      return {
-        heading: found ? "Playlist : " + found.title : "Playlist",
-        tracks: found ? found.tracks : []
-      };
-    }
-
-    const heading = state.lastQuery
-      ? "Résultats pour « " + state.lastQuery + " »"
-      : "Résultats simulés";
-    return {
-      heading,
-      tracks: state.searchResults
-    };
-  }
-
-  function selectTrack(track) {
-    if (track.availability === "unavailable") {
-      announce("Titre indisponible dans cette maquette : " + track.title + ".");
-      return;
-    }
-    state.selectedTrack = track;
-    renderPlayerSlot();
-    renderCatalog();
-    announce("Titre préparé dans la zone lecteur : " + track.title + ".");
-  }
-
-  function addToQueue(track) {
-    state.queue.push({
-      queueId: "q-" + state.queueSeq++,
-      trackRef: track.trackRef,
-      title: track.title,
-      channel: track.channel,
-      duration: track.duration,
-      note: ""
-    });
-    renderQueue();
-    announce("Ajouté à la file de séance : " + track.title + ".");
-  }
-
-  function renderCatalog() {
-    clearChildren(els.catalogBody);
-
-    if (state.viewMode === "error") {
-      els.catalogHeading.textContent = "Erreur de chargement";
-      els.catalogCount.textContent = "0";
-      els.catalogBody.appendChild(
-        createErrorCard(
-          "Service indisponible (erreur simulée)",
-          "La recherche n’a pas pu aboutir. Vérifiez votre connexion ou réessayez ultérieurement.",
-          "Réessayer",
-          () => setViewMode("normal")
-        )
-      );
-      return;
-    }
-
-    const active = getActiveCatalogTracks();
-    els.catalogHeading.textContent = active.heading;
-
-    if (state.viewMode === "empty" || active.tracks.length === 0) {
-      els.catalogCount.textContent = "0";
-      els.catalogBody.appendChild(
-        createStateCard(
-          "Aucun résultat",
-          state.lastQuery
-            ? "Aucun titre fictif ne correspond à cette recherche."
-            : "Saisissez un mot-clé puis validez avec le bouton Rechercher.",
-          state.lastQuery ? "Afficher tout le catalogue" : null,
-          state.lastQuery
-            ? () => {
-                state.lastQuery = "";
-                state.catalogSource = "search";
-                state.searchResults = MOCK_SEARCH_CATALOG.slice();
-                els.searchInput.value = "";
-                renderCatalog();
-                renderPlaylists();
-              }
-            : null
-        )
-      );
-      return;
-    }
-
-    els.catalogCount.textContent = String(active.tracks.length);
-    const list = el("ul", "item-list");
-
-    for (const track of active.tracks) {
+    for (const track of snapshot.searchResults) {
       const li = el("li", "track-row");
       const isUnavailable = track.availability === "unavailable";
-      const isActive = state.selectedTrack && state.selectedTrack.trackRef === track.trackRef;
+      const isActive =
+        snapshot.selectedTrack && snapshot.selectedTrack.trackRef === track.trackRef;
       li.setAttribute("data-active", isActive ? "true" : "false");
       li.setAttribute("data-unavailable", isUnavailable ? "true" : "false");
 
       const info = el("div", "track-info");
       info.appendChild(el("p", "track-title", track.title));
-      const metaText = isUnavailable
-        ? track.channel + " · " + track.duration + " · Indisponible"
-        : track.channel + " · " + track.duration;
-      info.appendChild(el("p", "track-sub", metaText));
+      const subText = isUnavailable ? track.channel + " · Indisponible" : track.channel;
+      info.appendChild(el("p", "track-sub", subText));
       li.appendChild(info);
 
       const actions = el("div", "track-actions");
-
       const selectBtn = el("button", "btn btn-sm", isActive ? "Préparé" : "Sélectionner");
       selectBtn.type = "button";
       selectBtn.disabled = isUnavailable;
-      selectBtn.setAttribute(
-        "aria-label",
-        (isUnavailable ? "Indisponible : " : "Sélectionner ") + track.title
-      );
-      selectBtn.addEventListener("click", () => selectTrack(track));
+      selectBtn.addEventListener("click", () => controller.selectTrack(track));
       actions.appendChild(selectBtn);
 
       const queueBtn = el("button", "btn btn-ghost btn-sm", "+ File");
       queueBtn.type = "button";
       queueBtn.disabled = isUnavailable;
-      queueBtn.setAttribute("aria-label", "Ajouter " + track.title + " à la file de séance");
       queueBtn.addEventListener("click", () => addToQueue(track));
       actions.appendChild(queueBtn);
 
@@ -494,52 +516,46 @@
     }
 
     els.catalogBody.appendChild(list);
+
+    if (snapshot.searchNext) {
+      const moreBtn = el("button", "btn btn-secondary btn-sm", "Charger la suite");
+      moreBtn.type = "button";
+      moreBtn.addEventListener("click", () =>
+        controller.search(snapshot.lastQuery, snapshot.searchNext)
+      );
+      els.catalogBody.appendChild(moreBtn);
+    }
   }
 
   function moveQueueItem(index, delta) {
     const target = index + delta;
-    if (target < 0 || target >= state.queue.length) {
+    if (target < 0 || target >= uiState.queue.length) {
       return;
     }
-    const copy = state.queue.slice();
+    const copy = uiState.queue.slice();
     const moved = copy.splice(index, 1)[0];
     copy.splice(target, 0, moved);
-    state.queue = copy;
+    uiState.queue = copy;
+    uiState.pendingFocusKey = moved.queueId + ":" + (delta < 0 ? "up" : "down");
     renderQueue();
-    announce("Position modifiée pour " + moved.title + " (position " + (target + 1) + ").");
   }
 
   function removeQueueItem(index) {
-    const removed = state.queue[index];
-    state.queue = state.queue.filter((_, idx) => idx !== index);
+    const fallback = uiState.queue[index + 1] || uiState.queue[index - 1] || null;
+    uiState.queue = uiState.queue.filter((_, idx) => idx !== index);
+    uiState.pendingFocusKey = fallback ? fallback.queueId + ":remove" : null;
     renderQueue();
-    if (removed) {
-      announce("Retiré de la file : " + removed.title + ".");
-    }
   }
 
   function renderQueue() {
     clearChildren(els.queueBody);
+    els.queueCount.textContent = String(uiState.queue.length);
 
-    if (state.viewMode === "error") {
-      els.queueCount.textContent = "0";
-      els.queueBody.appendChild(
-        createErrorCard(
-          "File temporairement indisponible",
-          "L’affichage de la file est suspendu en état d’erreur simulé.",
-          null,
-          null
-        )
-      );
-      return;
-    }
-
-    if (state.viewMode === "empty" || state.queue.length === 0) {
-      els.queueCount.textContent = "0";
+    if (uiState.queue.length === 0) {
       els.queueBody.appendChild(
         createStateCard(
           "File de séance vide",
-          "Ajoutez des titres depuis les résultats ou une playlist pour préparer votre séance.",
+          "Ajoutez des titres depuis les résultats pour préparer votre séance.",
           null,
           null
         )
@@ -547,48 +563,46 @@
       return;
     }
 
-    els.queueCount.textContent = String(state.queue.length);
-    els.queueBody.appendChild(
-      el("p", "queue-group-hint", "Ordre manuel temporaire. La playlist d’origine reste intacte.")
-    );
-
     const list = el("ol", "item-list");
-    state.queue.forEach((item, index) => {
-      const li = el("li", "queue-row");
+    let focusTarget = null;
 
+    uiState.queue.forEach((item, index) => {
+      const li = el("li", "queue-row");
       const top = el("div", "queue-row-top");
       top.appendChild(el("span", "queue-index", String(index + 1)));
 
       const info = el("div", "track-info");
       info.appendChild(el("p", "track-title", item.title));
-      info.appendChild(el("p", "track-sub", item.channel + " · " + item.duration));
+      info.appendChild(el("p", "track-sub", item.channel));
       top.appendChild(info);
       li.appendChild(top);
-
-      if (item.note) {
-        li.appendChild(el("p", "queue-note", "Note : " + item.note));
-      }
 
       const controls = el("div", "queue-controls");
 
       const upBtn = el("button", "icon-btn", "Monter");
       upBtn.type = "button";
       upBtn.disabled = index === 0;
-      upBtn.setAttribute("aria-label", "Monter " + item.title + " dans la file");
       upBtn.addEventListener("click", () => moveQueueItem(index, -1));
+      if (uiState.pendingFocusKey === item.queueId + ":up" && !upBtn.disabled) {
+        focusTarget = upBtn;
+      }
       controls.appendChild(upBtn);
 
       const downBtn = el("button", "icon-btn", "Descendre");
       downBtn.type = "button";
-      downBtn.disabled = index === state.queue.length - 1;
-      downBtn.setAttribute("aria-label", "Descendre " + item.title + " dans la file");
+      downBtn.disabled = index === uiState.queue.length - 1;
       downBtn.addEventListener("click", () => moveQueueItem(index, 1));
+      if (uiState.pendingFocusKey === item.queueId + ":down" && !downBtn.disabled) {
+        focusTarget = downBtn;
+      }
       controls.appendChild(downBtn);
 
       const removeBtn = el("button", "icon-btn", "Retirer");
       removeBtn.type = "button";
-      removeBtn.setAttribute("aria-label", "Retirer " + item.title + " de la file");
       removeBtn.addEventListener("click", () => removeQueueItem(index));
+      if (!focusTarget && uiState.pendingFocusKey === item.queueId + ":remove") {
+        focusTarget = removeBtn;
+      }
       controls.appendChild(removeBtn);
 
       li.appendChild(controls);
@@ -596,130 +610,67 @@
     });
 
     els.queueBody.appendChild(list);
-  }
-
-  function setViewMode(mode) {
-    state.viewMode = mode;
-    renderStateButtons();
-    renderPlaylists();
-    renderCatalog();
-    renderQueue();
-    if (mode === "normal") {
-      announce("État normal simulé.");
-    } else if (mode === "empty") {
-      announce("État vide simulé.");
-    } else {
-      announce("État d’erreur simulé.");
+    uiState.pendingFocusKey = null;
+    if (focusTarget) {
+      focusTarget.focus();
     }
   }
 
-  function toggleConnection() {
-    state.connected = !state.connected;
-    if (!state.connected) {
-      state.selectedTrack = null;
-      if (state.catalogSource === "playlist") {
-        state.catalogSource = "search";
-      }
-      announce("Session simulée fermée. Zone lecteur et playlists purgées.");
-    } else {
-      announce("Connexion simulée établie (aucun OAuth réel).");
+  function renderAll(snapshot) {
+    els.liveStatus.textContent = snapshot.notice;
+    renderAccount(snapshot);
+    renderPlayerSlot(snapshot);
+    renderPlaylists(snapshot);
+    renderCatalog(snapshot);
+    if (!snapshot.connected) {
+      uiState.queue = [];
+      renderQueue();
     }
-    renderAccount();
-    renderPlayerSlot();
-    renderPlaylists();
-    renderCatalog();
   }
 
-  function handleSearchSubmit(event) {
+  els.searchForm.addEventListener("submit", (event) => {
     event.preventDefault();
-    const raw = els.searchInput.value.trim();
+    controller.search(els.searchInput.value, null);
+  });
 
-    if (raw.length === 0) {
-      state.lastQuery = "";
-      state.catalogSource = "search";
-      state.searchResults = MOCK_SEARCH_CATALOG.slice();
-      announce("Saisissez un terme de recherche ou parcourez le catalogue simulé.");
-      renderPlaylists();
-      renderCatalog();
-      return;
+  els.accountToggle.addEventListener("click", () => {
+    if (controller.getSnapshot().connected) {
+      controller.disconnect();
+    } else {
+      controller.connect();
     }
+  });
 
-    if (raw.length > MAX_QUERY_LENGTH) {
-      announce("Requête trop longue (200 caractères maximum).");
-      return;
-    }
+  els.playerClose.addEventListener("click", () => {
+    controller.closePlayer();
+  });
 
-    const needle = raw.toLowerCase();
-    state.lastQuery = raw;
-    state.catalogSource = "search";
-    state.searchResults = MOCK_SEARCH_CATALOG.filter(
-      (track) =>
-        track.title.toLowerCase().includes(needle) ||
-        track.channel.toLowerCase().includes(needle)
-    );
-
-    if (state.viewMode !== "normal") {
-      state.viewMode = "normal";
-      renderStateButtons();
-    }
-
-    announce(
-      state.searchResults.length + " résultat(s) simulé(s) pour « " + raw + " »."
-    );
-    renderPlaylists();
-    renderCatalog();
-    renderQueue();
-  }
-
-  function bindEvents() {
-    els.searchForm.addEventListener("submit", handleSearchSubmit);
-    els.accountToggle.addEventListener("click", toggleConnection);
-
-    els.playerClose.addEventListener("click", () => {
-      state.selectedTrack = null;
-      renderPlayerSlot();
-      renderCatalog();
-      announce("Zone lecteur libérée.");
-    });
-
-    els.queueToggle.addEventListener("click", () => {
-      state.queueCollapsed = !state.queueCollapsed;
-      state.userToggledQueue = true;
-      syncQueueLayout();
-      announce(state.queueCollapsed ? "File de séance repliée." : "File de séance affichée.");
-    });
-
-    for (const btn of els.stateButtons) {
-      btn.addEventListener("click", () => {
-        const nextMode = btn.getAttribute("data-state-btn");
-        if (nextMode === "normal" || nextMode === "empty" || nextMode === "error") {
-          setViewMode(nextMode);
-        }
-      });
-    }
-
-    window.addEventListener("resize", () => {
-      const shouldCollapse = window.innerWidth <= COMPACT_BREAKPOINT;
-      if (shouldCollapse && !state.queueCollapsed && !state.userToggledQueue) {
-        state.queueCollapsed = true;
-        syncQueueLayout();
-      } else if (!shouldCollapse && state.queueCollapsed && !state.userToggledQueue) {
-        state.queueCollapsed = false;
-        syncQueueLayout();
-      }
-    });
-  }
-
-  function init() {
-    bindEvents();
+  els.queueToggle.addEventListener("click", () => {
+    uiState.queueCollapsed = !uiState.queueCollapsed;
+    uiState.userToggledQueue = true;
     syncQueueLayout();
-    renderAccount();
-    renderStateButtons();
-    renderPlayerSlot();
-    renderPlaylists();
-    renderCatalog();
-    renderQueue();
+  });
+
+  for (const btn of els.stateButtons) {
+    btn.disabled = true;
   }
 
-  init();
-})();
+  window.addEventListener("resize", () => {
+    const shouldCollapse = window.innerWidth <= COMPACT_BREAKPOINT;
+    if (shouldCollapse && !uiState.queueCollapsed && !uiState.userToggledQueue) {
+      uiState.queueCollapsed = true;
+      syncQueueLayout();
+    } else if (!shouldCollapse && uiState.queueCollapsed && !uiState.userToggledQueue) {
+      uiState.queueCollapsed = false;
+      syncQueueLayout();
+    }
+  });
+
+  syncQueueLayout();
+  renderQueue();
+  renderAll(controller.getSnapshot());
+}
+
+if (typeof document !== "undefined" && document.getElementById("studio-main")) {
+  mountStudioUi();
+}
