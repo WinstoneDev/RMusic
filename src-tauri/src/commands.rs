@@ -825,6 +825,12 @@ pub fn ytm_hide_window(
     Ok(StatusResponse { status: "hidden" })
 }
 
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct AudioQualityInput {
+    pub audio_quality: String,
+}
+
 #[tauri::command]
 pub fn ytm_status(
     app: tauri::AppHandle,
@@ -835,6 +841,32 @@ pub fn ytm_status(
     validate_tauri_caller(&webview, &request)?;
     let _input: EmptyInput = parse_request_body(&request)?;
     Ok(ytm.status(&app))
+}
+
+#[tauri::command]
+pub fn ytm_get_settings(
+    app: tauri::AppHandle,
+    webview: tauri::Webview,
+    request: tauri::ipc::Request<'_>,
+    ytm: tauri::State<'_, crate::ytm_session::YtmSession>,
+) -> Result<crate::ytm_session::YtmSettingsDto, &'static str> {
+    validate_tauri_caller(&webview, &request)?;
+    let _input: EmptyInput = parse_request_body(&request)?;
+    Ok(ytm.get_settings(&app))
+}
+
+#[tauri::command]
+pub fn ytm_set_audio_quality(
+    app: tauri::AppHandle,
+    webview: tauri::Webview,
+    request: tauri::ipc::Request<'_>,
+    ytm: tauri::State<'_, crate::ytm_session::YtmSession>,
+) -> Result<crate::ytm_session::YtmSettingsDto, &'static str> {
+    validate_tauri_caller(&webview, &request)?;
+    let input: AudioQualityInput = parse_request_body(&request)?;
+    let quality = crate::ytm::AudioQuality::parse(&input.audio_quality)
+        .ok_or_else(|| ApiError::Invalid.as_code())?;
+    Ok(ytm.set_audio_quality(&app, quality))
 }
 
 #[tauri::command]

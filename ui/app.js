@@ -295,6 +295,8 @@ function mountStudioUi() {
     localTracks: [],
     localQuery: "",
     localHistory: [],
+    audioQuality: "auto",
+    ytmSignedIn: null,
     playback: null,
     pollTimer: null,
     ytmStatusAt: 0,
@@ -340,9 +342,11 @@ function mountStudioUi() {
     transportTimeTotal: document.getElementById("transport-time-total"),
     transportMute: document.getElementById("transport-mute"),
     transportVolume: document.getElementById("transport-volume"),
+    sourceHomeBtn: document.getElementById("source-home-btn"),
     sourceLocalBtn: document.getElementById("source-local-btn"),
     sourceHistoryBtn: document.getElementById("source-history-btn"),
     sourceYtBtn: document.getElementById("source-yt-btn"),
+    sourceSettingsBtn: document.getElementById("source-settings-btn"),
     importFilesBtn: document.getElementById("import-files-btn"),
     importFolderBtn: document.getElementById("import-folder-btn"),
     ytmLoginBtn: document.getElementById("ytm-login-btn"),
@@ -1250,6 +1254,9 @@ function mountStudioUi() {
   }
 
   function syncSourceNav() {
+    if (els.sourceHomeBtn) {
+      els.sourceHomeBtn.setAttribute("aria-current", uiState.source === "home" ? "true" : "false");
+    }
     if (els.sourceLocalBtn) {
       els.sourceLocalBtn.setAttribute("aria-current", uiState.source === "local" ? "true" : "false");
     }
@@ -1259,6 +1266,9 @@ function mountStudioUi() {
     if (els.sourceYtBtn) {
       els.sourceYtBtn.setAttribute("aria-current", uiState.source === "youtube" ? "true" : "false");
     }
+    if (els.sourceSettingsBtn) {
+      els.sourceSettingsBtn.setAttribute("aria-current", uiState.source === "settings" ? "true" : "false");
+    }
     const showImport = uiState.source === "local";
     if (els.importFilesBtn) {
       els.importFilesBtn.hidden = !showImport;
@@ -1267,8 +1277,194 @@ function mountStudioUi() {
       els.importFolderBtn.hidden = !showImport;
     }
     if (els.ytmLoginBtn) {
-      els.ytmLoginBtn.hidden = uiState.source !== "youtube";
+      els.ytmLoginBtn.hidden = uiState.source !== "youtube" && uiState.source !== "home";
     }
+  }
+
+  function renderHomeCatalog(snapshot) {
+    clearChildren(els.catalogBody);
+    els.catalogHeading.textContent = "Accueil";
+    const plSnap = playlists.getSnapshot();
+    const totalItems = plSnap.playlists.length + uiState.localHistory.length + uiState.localTracks.length;
+    els.catalogCount.textContent = String(totalItems);
+    els.catalogPanel.setAttribute("aria-busy", "false");
+    if (els.catalogQueueAll) {
+      els.catalogQueueAll.hidden = true;
+    }
+
+    if (plSnap.playlists.length > 0) {
+      const section = el("section", "home-section");
+      section.appendChild(el("h3", "home-section-title", "Vos playlists"));
+      const grid = el("div", "home-grid");
+      plSnap.playlists.slice(0, 12).forEach((pl) => {
+        const card = el("button", "home-card");
+        card.type = "button";
+        const thumb = createThumb(pl.thumbnail, "thumb-home-card");
+        if (thumb) {
+          card.appendChild(thumb);
+        } else {
+          const placeholder = el("span", "home-card-placeholder");
+          placeholder.appendChild(createPlaylistIcon());
+          card.appendChild(placeholder);
+        }
+        card.appendChild(el("span", "home-card-title", pl.title));
+        card.appendChild(el("span", "home-card-sub", "Playlist YouTube Music"));
+        card.addEventListener("click", () => {
+          uiState.source = "youtube";
+          uiState.catalogSource = "playlist";
+          syncSourceNav();
+          playlists.openPlaylist(pl.playlistRef, null);
+        });
+        grid.appendChild(card);
+      });
+      section.appendChild(grid);
+      els.catalogBody.appendChild(section);
+    }
+
+    if (uiState.localHistory.length > 0) {
+      const section = el("section", "home-section");
+      section.appendChild(el("h3", "home-section-title", "Récemment écoutés"));
+      const grid = el("div", "home-grid");
+      uiState.localHistory.slice(0, 8).forEach((entry) => {
+        const card = el("button", "home-card");
+        card.type = "button";
+        const placeholder = el("span", "home-card-placeholder");
+        placeholder.appendChild(createPlaylistIcon());
+        card.appendChild(placeholder);
+        card.appendChild(el("span", "home-card-title", entry.title));
+        card.appendChild(el("span", "home-card-sub", entry.artist || entry.album || "Musique locale"));
+        card.addEventListener("click", () => {
+          playLocalTrack({
+            trackRef: entry.trackRef,
+            title: entry.title,
+            artist: entry.artist || "",
+            album: entry.album || "",
+            availability: "candidate",
+          });
+        });
+        grid.appendChild(card);
+      });
+      section.appendChild(grid);
+      els.catalogBody.appendChild(section);
+    }
+
+    if (uiState.localTracks.length > 0) {
+      const section = el("section", "home-section");
+      section.appendChild(el("h3", "home-section-title", "Bibliothèque locale"));
+      const grid = el("div", "home-grid");
+      uiState.localTracks.slice(0, 8).forEach((track) => {
+        const card = el("button", "home-card");
+        card.type = "button";
+        const thumb = createThumb(track.thumbnail, "thumb-home-card");
+        if (thumb) {
+          card.appendChild(thumb);
+        } else {
+          const placeholder = el("span", "home-card-placeholder");
+          placeholder.appendChild(createPlaylistIcon());
+          card.appendChild(placeholder);
+        }
+        card.appendChild(el("span", "home-card-title", track.title));
+        card.appendChild(el("span", "home-card-sub", track.artist || track.album || "Audio local"));
+        card.addEventListener("click", () => playLocalTrack(track));
+        grid.appendChild(card);
+      });
+      section.appendChild(grid);
+      els.catalogBody.appendChild(section);
+    }
+
+    if (totalItems === 0) {
+      els.catalogBody.appendChild(
+        createStateCard(
+          snapshot.connected ? "Aucune playlist chargée" : "Bienvenue dans RMusic",
+          snapshot.connected
+            ? "Lancez une recherche YouTube Music ou importez des fichiers audio locaux."
+            : "Connectez-vous pour retrouver vos playlists YouTube Music ou importez votre musique locale.",
+          snapshot.connected ? "Importer des fichiers" : "Se connecter",
+          snapshot.connected ? () => handleImport("files") : () => controller.connect()
+        )
+      );
+    }
+  }
+
+  function renderSettingsCatalog() {
+    clearChildren(els.catalogBody);
+    els.catalogHeading.textContent = "Paramètres";
+    els.catalogCount.textContent = "";
+    els.catalogPanel.setAttribute("aria-busy", "false");
+    if (els.catalogQueueAll) {
+      els.catalogQueueAll.hidden = true;
+    }
+
+    const wrap = el("div", "settings-grid");
+
+    const qCard = el("section", "settings-card");
+    qCard.appendChild(el("h3", "settings-card-title", "Qualité audio YouTube Music"));
+    qCard.appendChild(
+      el(
+        "p",
+        "settings-card-desc",
+        "Appliquée au lecteur YouTube Music en arrière-plan. Le débit réel dépend de votre abonnement (Premium ou gratuit) et de votre connexion."
+      )
+    );
+    const qRow = el("div", "settings-options");
+    const qualities = [
+      { id: "auto", label: "Automatique" },
+      { id: "low", label: "Faible" },
+      { id: "normal", label: "Normale" },
+      { id: "high", label: "Élevée" },
+      { id: "max", label: "Maximale" },
+    ];
+    qualities.forEach((item) => {
+      const btn = el("button", "settings-pill", item.label);
+      btn.type = "button";
+      btn.setAttribute("aria-pressed", uiState.audioQuality === item.id ? "true" : "false");
+      btn.addEventListener("click", async () => {
+        try {
+          const res = await client.ytmSetAudioQuality(item.id);
+          uiState.audioQuality = (res && res.audioQuality) || item.id;
+          els.liveStatus.textContent = "Qualité audio réglée sur : " + item.label + ".";
+          renderSettingsCatalog();
+        } catch (_err) {
+          els.liveStatus.textContent = "Impossible d’enregistrer la qualité audio.";
+        }
+      });
+      qRow.appendChild(btn);
+    });
+    qCard.appendChild(qRow);
+    wrap.appendChild(qCard);
+
+    const sCard = el("section", "settings-card");
+    sCard.appendChild(el("h3", "settings-card-title", "Session YouTube Music"));
+    const sessionStateText =
+      uiState.ytmSignedIn === true
+        ? "Connectée — votre abonnement Premium s’applique (sans publicité et en arrière-plan)."
+        : "Connectez-vous une fois dans la fenêtre officielle pour activer votre abonnement Premium et éviter les publicités.";
+    sCard.appendChild(el("p", "settings-card-desc", sessionStateText));
+    const sBtn = el("button", "btn-header-action", "Ouvrir la session YouTube Music");
+    sBtn.type = "button";
+    sBtn.addEventListener("click", async () => {
+      try {
+        await client.ytmOpenLogin();
+        els.liveStatus.textContent = "Fenêtre YouTube Music ouverte. Connectez-vous puis fermez-la.";
+      } catch (_err) {
+        els.liveStatus.textContent = "Impossible d’ouvrir la session YouTube Music.";
+      }
+    });
+    sCard.appendChild(sBtn);
+    wrap.appendChild(sCard);
+
+    const lCard = el("section", "settings-card");
+    lCard.appendChild(el("h3", "settings-card-title", "Moteur audio local"));
+    lCard.appendChild(
+      el(
+        "p",
+        "settings-card-desc",
+        "Lecture native en qualité d’origine sans perte : MP3, FLAC, M4A, AAC, WAV, OGG et Opus, avec pochettes et paroles LRC synchronisées."
+      )
+    );
+    wrap.appendChild(lCard);
+
+    els.catalogBody.appendChild(wrap);
   }
 
   async function refreshLocalLibrary(query = uiState.localQuery) {
@@ -1462,6 +1658,14 @@ function mountStudioUi() {
 
   function renderCatalog(snapshot) {
     syncSourceNav();
+    if (uiState.source === "home") {
+      renderHomeCatalog(snapshot);
+      return;
+    }
+    if (uiState.source === "settings") {
+      renderSettingsCatalog();
+      return;
+    }
     if (uiState.source === "local") {
       renderLocalCatalog();
       return;
@@ -1875,6 +2079,14 @@ function mountStudioUi() {
     controller.search(els.searchInput.value, null);
   });
 
+  if (els.sourceHomeBtn) {
+    els.sourceHomeBtn.addEventListener("click", () => {
+      uiState.source = "home";
+      syncSourceNav();
+      refreshLocalHistory();
+      renderCatalog(controller.getSnapshot());
+    });
+  }
   if (els.sourceLocalBtn) {
     els.sourceLocalBtn.addEventListener("click", () => {
       uiState.source = "local";
@@ -1893,6 +2105,21 @@ function mountStudioUi() {
     els.sourceYtBtn.addEventListener("click", () => {
       uiState.source = "youtube";
       syncSourceNav();
+      renderCatalog(controller.getSnapshot());
+    });
+  }
+  if (els.sourceSettingsBtn) {
+    els.sourceSettingsBtn.addEventListener("click", async () => {
+      uiState.source = "settings";
+      syncSourceNav();
+      try {
+        const s = await client.ytmGetSettings();
+        if (s && s.audioQuality) {
+          uiState.audioQuality = s.audioQuality;
+        }
+      } catch (_err) {
+        // Garde la valeur courante
+      }
       renderCatalog(controller.getSnapshot());
     });
   }
@@ -2070,6 +2297,11 @@ function mountStudioUi() {
   renderQueue();
   renderAll(controller.getSnapshot());
   refreshLocalLibrary("");
+  client.ytmGetSettings().then((s) => {
+    if (s && s.audioQuality) {
+      uiState.audioQuality = s.audioQuality;
+    }
+  }).catch(() => {});
   client.playerState().then(applyPlaybackState).catch(() => {});
 }
 

@@ -15,13 +15,82 @@
 //!   strings, validated identifiers and artwork host.
 
 use crate::provider::PlaybackStatus;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use url::Url;
+
+/// Preferred playback quality sent to the hidden `music.youtube.com` player.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AudioQuality {
+    #[default]
+    Auto,
+    Low,
+    Normal,
+    High,
+    Max,
+}
+
+impl AudioQuality {
+    pub fn parse(raw: &str) -> Option<Self> {
+        match raw {
+            "auto" => Some(Self::Auto),
+            "low" => Some(Self::Low),
+            "normal" => Some(Self::Normal),
+            "high" => Some(Self::High),
+            "max" => Some(Self::Max),
+            _ => None,
+        }
+    }
+
+    pub fn quality_script(self) -> String {
+        let level = match self {
+            Self::Auto => return "(() => true)()".to_owned(),
+            Self::Low => "tiny",
+            Self::Normal => "medium",
+            Self::High => "large",
+            Self::Max => "hd720",
+        };
+        format!(
+            "(() => {{ try {{ const p = document.getElementById('movie_player'); \
+             if (!p) {{ return false; }} \
+             if (typeof p.setPlaybackQualityRange === 'function') {{ p.setPlaybackQualityRange('{level}', '{level}'); }} \
+             if (typeof p.setPlaybackQuality === 'function') {{ p.setPlaybackQuality('{level}'); }} \
+             return true; }} catch (_e) {{ return false; }} }})()"
+        )
+    }
+}
 
 pub const YTM_HOME: &str = "https://music.youtube.com/";
 const MAX_SNAPSHOT_BYTES: usize = 32 * 1024;
 const MAX_TEXT_CHARS: usize = 300;
 const MAX_SEEK_MS: f64 = 86_400_000.0;
+
+/// Fixed initialization script that suppresses YouTube Music's `beforeunload`
+/// confirmation dialog when switching tracks. Never touches cookies or storage.
+pub const NO_BEFOREUNLOAD_SCRIPT: &str = r#"(() => {
+  try {
+    const block = (e) => { e.stopImmediatePropagation(); };
+    window.addEventListener('beforeunload', block, true);
+    Object.defineProperty(window, 'onbeforeunload', {
+      configurable: true,
+      get: () => null,
+      set: () => {},
+    });
+  } catch (_e) {}
+})()"#;
+
+/// Builds a fixed script that loads a validated YouTube video ID directly in
+/// the existing player without reloading the page.
+pub fn load_video_script(video_id: &str) -> Option<String> {
+    if !valid_video_id(video_id) {
+        return None;
+    }
+    Some(format!(
+        "(() => {{ try {{ const p = document.getElementById('movie_player'); \
+         if (!p || typeof p.loadVideoById !== 'function') {{ return false; }} \
+         p.loadVideoById('{video_id}'); return true; }} catch (_e) {{ return false; }} }})()"
+    ))
+}
 
 /// Script evaluated periodically in the page. It returns a plain object
 /// (serialized to JSON by WebView2). It never touches cookies or storage.
@@ -492,5 +561,17 @@ mod tests {
         let art = fallback_artwork("dQw4w9WgXcQ").unwrap();
         assert!(crate::https::is_allowed_thumbnail_url(&url(&art)));
         assert!(fallback_artwork("bad").is_none());
+    }
+
+    #[test]
+    fn audio_quality_scripts_are_fixed_templates() {
+        assert_eq!(AudioQuality::parse("max"), Some(AudioQuality::Max));
+        assert_eq!(AudioQuality::parse("invalid"), None);
+        assert!(AudioQuality::High.quality_script().contains("'large'"));
+        assert!(AudioQuality::Low.quality_script().contains("'tiny'"));
+        assert!(!AudioQuality::Max.quality_script().contains("cookie"));
+        let load = load_video_script("dQw4w9WgXcQ").unwrap();
+        assert!(load.contains("loadVideoById('dQw4w9WgXcQ')"));
+        assert!(load_video_script("bad'id").is_none());
     }
 }

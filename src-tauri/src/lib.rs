@@ -42,6 +42,8 @@ pub fn run() {
             commands::ytm_open_login,
             commands::ytm_hide_window,
             commands::ytm_status,
+            commands::ytm_get_settings,
+            commands::ytm_set_audio_quality,
             local_commands::provider_capabilities,
             local_commands::local_import_files,
             local_commands::local_import_folder,

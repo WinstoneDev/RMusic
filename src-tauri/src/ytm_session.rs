@@ -10,12 +10,16 @@ use crate::{
         PlaybackStateDto, PlaybackStatus, ProviderCapabilities, ProviderId, RepeatMode,
         UnifiedTrackDto,
     },
-    ytm::{self, YtmCommand, YtmSnapshot, YTM_HOME},
+    ytm::{self, AudioQuality, YtmCommand, YtmSnapshot, YTM_HOME},
 };
-use serde::Serialize;
-use std::sync::{
-    atomic::{AtomicBool, Ordering},
-    Arc, Mutex,
+use serde::{Deserialize, Serialize};
+use std::{
+    fs,
+    path::PathBuf,
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        Arc, Mutex,
+    },
 };
 use tauri::{AppHandle, Manager, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent};
 use url::Url;
@@ -39,6 +43,18 @@ pub struct YtmStatusDto {
     pub track_artist: String,
 }
 
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct YtmSettingsDto {
+    pub audio_quality: AudioQuality,
+}
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+struct PersistedSettings {
+    audio_quality: AudioQuality,
+}
+
 #[derive(Default)]
 struct CachedYtm {
     snapshot: Option<YtmSnapshot>,
@@ -49,6 +65,9 @@ struct CachedYtm {
     last_video_id: Option<String>,
     pending_autoplay: bool,
     autoplay_attempts: u8,
+    audio_quality: AudioQuality,
+    settings_loaded: bool,
+    quality_applied_for_video: Option<String>,
 }
 
 #[derive(Clone)]
@@ -109,6 +128,7 @@ impl YtmSession {
                 .additional_browser_args(
                     "--disable-background-timer-throttling --disable-renderer-backgrounding --disable-backgrounding-occluded-windows --autoplay-policy=no-user-gesture-required",
                 )
+                .initialization_script(ytm::NO_BEFOREUNLOAD_SCRIPT)
                 .disable_drag_drop_handler()
                 .devtools(false)
                 .on_new_window(|_, _| tauri::webview::NewWindowResponse::Deny)
@@ -153,6 +173,65 @@ impl YtmSession {
         Ok((window, true))
     }
 
+    fn settings_path(app: &AppHandle) -> Option<PathBuf> {
+        app.path()
+            .app_local_data_dir()
+            .ok()
+            .map(|dir| dir.join("settings.json"))
+    }
+
+    fn ensure_settings_loaded(&self, app: &AppHandle) {
+        let already = self.data.lock().map(|g| g.settings_loaded).unwrap_or(true);
+        if already {
+            return;
+        }
+        let loaded = Self::settings_path(app)
+            .and_then(|p| fs::read_to_string(p).ok())
+            .and_then(|s| serde_json::from_str::<PersistedSettings>(&s).ok())
+            .unwrap_or_default();
+        if let Ok(mut guard) = self.data.lock() {
+            guard.audio_quality = loaded.audio_quality;
+            guard.settings_loaded = true;
+        }
+    }
+
+    pub fn get_settings(&self, app: &AppHandle) -> YtmSettingsDto {
+        self.ensure_settings_loaded(app);
+        let audio_quality = self
+            .data
+            .lock()
+            .map(|g| g.audio_quality)
+            .unwrap_or(AudioQuality::Auto);
+        YtmSettingsDto { audio_quality }
+    }
+
+    pub fn set_audio_quality(&self, app: &AppHandle, quality: AudioQuality) -> YtmSettingsDto {
+        self.ensure_settings_loaded(app);
+        if let Ok(mut guard) = self.data.lock() {
+            guard.audio_quality = quality;
+            guard.quality_applied_for_video = None;
+        }
+        if let Some(path) = Self::settings_path(app) {
+            if let Some(parent) = path.parent() {
+                let _ = fs::create_dir_all(parent);
+            }
+            let tmp = path.with_extension("json.tmp");
+            if let Ok(json) = serde_json::to_string_pretty(&PersistedSettings {
+                audio_quality: quality,
+            }) {
+                if fs::write(&tmp, json).is_ok() {
+                    let _ = fs::rename(&tmp, &path);
+                }
+            }
+        }
+        if let Some(window) = app.get_webview_window(YTM_WINDOW_LABEL) {
+            let _ = window.eval(quality.quality_script());
+        }
+        YtmSettingsDto {
+            audio_quality: quality,
+        }
+    }
+
     pub fn open_login(&self, app: &AppHandle) -> Result<(), &'static str> {
         let _ = self.ensure_window(app, true, None)?;
         Ok(())
@@ -182,17 +261,38 @@ impl YtmSession {
         let target = ytm::watch_url(&video_id, None).ok_or("invalid")?;
         let (window, created) = self.ensure_window(app, false, Some(target.clone()))?;
         let _ = window.hide();
+        let can_soft_load = !created
+            && self
+                .data
+                .lock()
+                .ok()
+                .and_then(|g| g.snapshot.as_ref().map(|s| s.has_api))
+                .unwrap_or(false);
         if let Ok(mut guard) = self.data.lock() {
             guard.login_visible = false;
-            guard.last_video_id = Some(video_id);
-            guard.snapshot = None;
+            guard.last_video_id = Some(video_id.clone());
+            if !can_soft_load {
+                guard.snapshot = None;
+            }
             guard.artwork_url = None;
             guard.artwork_data_uri = None;
+            guard.quality_applied_for_video = None;
             guard.pending_autoplay = true;
             guard.autoplay_attempts = 0;
         }
         if !created {
-            window.navigate(target).map_err(|_| "player")?;
+            if can_soft_load {
+                if let Some(script) = ytm::load_video_script(&video_id) {
+                    let _ = window.eval(ytm::NO_BEFOREUNLOAD_SCRIPT);
+                    let _ = window.eval(script);
+                } else {
+                    let _ = window.eval(ytm::NO_BEFOREUNLOAD_SCRIPT);
+                    window.navigate(target).map_err(|_| "player")?;
+                }
+            } else {
+                let _ = window.eval(ytm::NO_BEFOREUNLOAD_SCRIPT);
+                window.navigate(target).map_err(|_| "player")?;
+            }
         }
         self.trigger_poll(app);
         Ok(())
@@ -238,7 +338,7 @@ impl YtmSession {
             let Some(snap) = ytm::parse_snapshot(&json) else {
                 return;
             };
-            let (fetch_url, should_autoplay) = {
+            let (fetch_url, should_autoplay, apply_quality) = {
                 let Ok(mut guard) = data.lock() else {
                     return;
                 };
@@ -263,9 +363,28 @@ impl YtmSession {
                     guard.autoplay_attempts += 1;
                     autoplay = true;
                 }
+                let apply_quality = if snap.has_api
+                    && guard.audio_quality != AudioQuality::Auto
+                    && snap.video_id.is_some()
+                    && guard.quality_applied_for_video != snap.video_id
+                {
+                    guard.quality_applied_for_video = snap.video_id.clone();
+                    Some(guard.audio_quality)
+                } else {
+                    None
+                };
                 guard.snapshot = Some(snap);
-                (if need_fetch { candidate } else { None }, autoplay)
+                (
+                    if need_fetch { candidate } else { None },
+                    autoplay,
+                    apply_quality,
+                )
             };
+            if let Some(quality) = apply_quality {
+                if let Some(win) = app_handle.get_webview_window(YTM_WINDOW_LABEL) {
+                    let _ = win.eval(quality.quality_script());
+                }
+            }
             if should_autoplay {
                 if let Some(win) = app_handle.get_webview_window(YTM_WINDOW_LABEL) {
                     let _ = win.eval(YtmCommand::Play.script());

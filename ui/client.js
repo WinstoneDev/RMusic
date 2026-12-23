@@ -274,6 +274,14 @@ export function createStudioClient(options = {}) {
       return await call("ytm_status", {});
     },
 
+    async ytmGetSettings() {
+      return await call("ytm_get_settings", {});
+    },
+
+    async ytmSetAudioQuality(audioQuality) {
+      return await call("ytm_set_audio_quality", { audioQuality });
+    },
+
     async providerCapabilities() {
       return await call("provider_capabilities", {});
     },
