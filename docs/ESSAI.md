@@ -111,6 +111,17 @@ Depuis `src-tauri/`, `cargo fmt --check`, `cargo clippy --locked --all-targets -
 
 **Périmètre produit précisé par le responsable.** Le lecteur final doit avoir une interface originale, des réglages et ses propres fonctionnalités, dont un égaliseur. Le plan actuel définit un conteneur du site. T02 mesure la faisabilité de ce prototype WebView2. Ses résultats ne valident pas un moteur audio piloté par l’application. Soumettre à Astra une révision du périmètre et des sources audio prises en charge avant le développement de J1.
 
+### J1 révisé · T03 Catalogue et playlists
+
+Le responsable a donné le feu vert pour ce banc de faisabilité sur la recherche et la lecture des playlists via YouTube Data API v3.
+
+| Banc | Vérification | Résultat |
+| --- | --- | --- |
+| T03 | Rechercher chaque morceau par titre et artiste avec [search.list](https://developers.google.com/youtube/data/reference/rest/v3/search/list), en limitant la recherche aux vidéos intégrables et disponibles hors de YouTube. Compter les versions exactes parmi les dix premiers résultats. | 3/3 selon le testeur après essai dans Google APIs Explorer. |
+| T03 | Avec le même profil YouTube, consulter les listes possédées et leurs éléments. Vérifier deux listes dont une privée, l’ordre des cinq premières entrées ou de toute liste plus courte. Forcer des pages de deux éléments pour vérifier la suite. | 2/2 selon le testeur, première liste privée, seconde publique. Pour chacune, les cinq premières entrées sont dans le même ordre dans YouTube Music et dans l’API. Pagination avec deux entrées par page confirmée sur la première liste par le retour des positions 2 et 3, numérotées depuis zéro. Premier essai dans Chrome après consentement avec `youtube.readonly` sélectionnée, `Error authorizing: immediate_failed`, cause inconnue. Au deuxième clic sur Execute, réponse HTTP 200 selon le testeur. |
+| T03 | Comparer séparément une liste enregistrée appartenant à un tiers et les autres types indispensables au testeur. | Le testeur indique avoir retrouvé la liste recherchée. Les 35 entrées de la réponse fournie ont toutes le même identifiant de chaîne propriétaire. Le retour d’une liste appartenant à un tiers reste indéterminé. Le testeur juge cette liste facultative. |
+| T03 | Vérifier séparément le quota du projet de test dans Google Cloud Console. | Vérifié dans le projet dédié RMusic après activation de YouTube Data API v3. La console affiche 100 appels `search.list` par jour et 10 000 unités par jour dans le quota général, tous deux à 0 % d’utilisation au relevé. Ces valeurs correspondent aux [quotas par défaut documentés par Google](https://developers.google.com/youtube/data/determine_quota_cost). Les essais de catalogue et de playlists ont été réalisés séparément dans Google APIs Explorer. |
+
 ## Fiche vierge
 
 | Contexte | Valeur |
