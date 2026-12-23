@@ -219,6 +219,12 @@ Bilan consolidé des bancs de J1 sur Windows 11 Famille build 26300 / WebView2 E
 
 ## Transport HTTPS du Studio
 
-`reqwest` est déjà présent via Tauri. Le transport des lectures D13 utilise son client bloquant avec Rustls, prévu pour un thread de travail. Il impose HTTPS sur l’hôte et les trois chemins de D13, désactive les redirections, les proxys automatiques et les relances, et borne les délais et la taille de réponse. La mise en service dans Studio attend le branchement OAuth et la gestion de l’invalidation des requêtes en vol.
+`reqwest` est déjà présent via Tauri. Le transport des lectures D13 utilise son client bloquant avec Rustls sur un thread de travail. Il impose HTTPS sur l’hôte et les trois chemins de D13, désactive les redirections, les proxys automatiques et les relances, et borne les délais et la taille de réponse.
 
 L’exception de licence dans `deny.toml` est limitée à la version verrouillée des données de certificats racines `webpki-root-certs`. Si ces données sont distribuées avec une version de RMusic, joindre le [texte CDLA-Permissive-2.0](https://cdla.dev/permissive-2-0/).
+
+## Branchement OAuth Desktop du Studio
+
+Sous Windows, le bouton de connexion lance le navigateur système depuis l’adaptateur natif. Le code à usage unique et le vérificateur PKCE servent uniquement au POST HTTPS vers le point d’échange fixe de Google. Le client réutilise la politique HTTPS sans redirection. Le JSON d’identifiants Desktop est lu depuis le profil Windows, hors dépôt. Le jeton d’accès reste en mémoire Rust et le réseau ne bloque ni l’interface ni la déconnexion. La génération de session est vérifiée avant et après toute lecture distante. La fermeture, l’annulation ou l’expiration invalident le résultat des opérations en cours. [Documentation OAuth Desktop](https://developers.google.com/identity/protocols/oauth2/native-app)
+
+L’ouverture dans une WebView, un secret intégré au binaire et le renouvellement des jetons ont été écartés. Le parcours réel Google sera validé lors de la recette Windows du Studio.

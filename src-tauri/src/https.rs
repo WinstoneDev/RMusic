@@ -8,7 +8,7 @@ use std::{io::Read, time::Duration};
 use url::Url;
 
 const MAX_BODY_BYTES: u64 = 2 * 1024 * 1024;
-const REQUEST_TIMEOUT: Duration = Duration::from_secs(15);
+pub(crate) const REQUEST_TIMEOUT: Duration = Duration::from_secs(15);
 
 /// Construct and use this blocking transport on a worker thread.
 pub struct YoutubeHttpsTransport {
@@ -60,7 +60,7 @@ impl HttpTransport for YoutubeHttpsTransport {
     }
 }
 
-fn client_builder() -> ClientBuilder {
+pub(crate) fn client_builder() -> ClientBuilder {
     Client::builder()
         .https_only(true)
         .redirect(Policy::none())

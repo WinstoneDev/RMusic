@@ -10,6 +10,14 @@ pub use windows::{install, ACCOUNT_SUPPORTED};
 #[cfg(target_os = "windows")]
 pub(crate) use windows::current_package_matches;
 
+#[cfg(target_os = "windows")]
+pub(crate) use windows::open_system_browser;
+
+#[cfg(not(target_os = "windows"))]
+pub(crate) fn open_system_browser(_url: &url::Url) -> Result<(), crate::auth::AuthError> {
+    Err(crate::auth::AuthError::Io)
+}
+
 #[cfg(not(target_os = "windows"))]
 pub const ACCOUNT_SUPPORTED: bool = false;
 

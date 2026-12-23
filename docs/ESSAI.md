@@ -274,6 +274,14 @@ Résultat rapporté par le testeur sur le MSIX `0.1.5.0` signé :
 
 ### Recette humaine à exécuter après branchement OAuth Google Cloud et transport HTTPS
 
+Préparation Windows après intégration du Studio et du lecteur
+
+1. Dans le projet Google Cloud de test, vérifier que YouTube Data API v3 est activée. Dans Google Auth Platform, utiliser une application en test avec un compte testeur autorisé et un client OAuth de type **Application de bureau**. Télécharger le JSON de ce client depuis la console.
+2. Créer le dossier `%LOCALAPPDATA%\RMusic` si nécessaire et placer le JSON téléchargé à l’emplacement `%LOCALAPPDATA%\RMusic\oauth-desktop.json`. Garder ce fichier hors du dépôt. Le client Desktop est lu localement au moment de la connexion.
+3. Ouvrir le Studio puis cliquer sur **Se connecter**. Dans le navigateur système, vérifier le domaine Google et le consentement en lecture seule. Revenir au Studio et lancer une recherche, puis ouvrir les playlists. Refaire une connexion en cliquant cette fois sur **Annuler la connexion** dans le Studio. Fermer puis relancer le Studio pour contrôler que la session est déconnectée.
+
+Connecteur OAuth et transport branchés, essais hors ligne réalisés avec des données fictives. Consentement Google, démarrage du Studio dans le produit et lecture restent à valider sous Windows.
+
 | Vérification | Attendu | Résultat |
 | --- | --- | --- |
 | Annulation du consentement OAuth | Retour propre, port loopback fermé, état déconnecté | Non testé |

@@ -15,11 +15,17 @@ use webview2_com::{
     NavigationCompletedEventHandler, NavigationStartingEventHandler,
 };
 use windows::{
-    core::{Interface, BOOL, HSTRING, PWSTR},
+    core::{Interface, BOOL, HSTRING, PCWSTR, PWSTR},
     Win32::{
         Foundation::{ERROR_INSUFFICIENT_BUFFER, ERROR_SUCCESS, HWND},
         Storage::Packaging::Appx::{GetCurrentPackageId, PACKAGE_ID},
-        UI::WindowsAndMessaging::SetWindowTextW,
+        System::Com::{
+            CoInitializeEx, CoUninitialize, COINIT_APARTMENTTHREADED, COINIT_DISABLE_OLE1DDE,
+        },
+        UI::{
+            Shell::ShellExecuteW,
+            WindowsAndMessaging::{SetWindowTextW, SW_SHOWNORMAL},
+        },
     },
 };
 
@@ -27,6 +33,31 @@ use windows::{
 pub(crate) mod player;
 
 pub const ACCOUNT_SUPPORTED: bool = true;
+
+pub(crate) fn open_system_browser(url: &Url) -> Result<(), crate::auth::AuthError> {
+    let address = HSTRING::from(url.as_str());
+    // SAFETY: this worker owns the COM initialization and balances it on
+    // the same thread. The shell receives a live, NUL-terminated URL string.
+    unsafe {
+        CoInitializeEx(None, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE)
+            .ok()
+            .map_err(|_| crate::auth::AuthError::Io)?;
+        let result = ShellExecuteW(
+            None,
+            PCWSTR::null(),
+            &address,
+            PCWSTR::null(),
+            PCWSTR::null(),
+            SW_SHOWNORMAL,
+        );
+        CoUninitialize();
+        if result.0 as isize > 32 {
+            Ok(())
+        } else {
+            Err(crate::auth::AuthError::Io)
+        }
+    }
+}
 
 pub(crate) fn current_package_matches(expected_name: &str, expected_publisher: &str) -> bool {
     let mut bytes = 0;

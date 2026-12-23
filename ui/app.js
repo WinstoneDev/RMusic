@@ -22,6 +22,7 @@ export function createStudioController(client, onChange = () => {}) {
 
   const state = {
     connected: false,
+    connecting: false,
     busy: false,
     catalogSource: "search", // "search" | "playlist"
     lastQuery: "",
@@ -43,6 +44,7 @@ export function createStudioController(client, onChange = () => {}) {
   function getSnapshot() {
     return {
       connected: state.connected,
+      connecting: state.connecting,
       busy: state.busy,
       catalogSource: state.catalogSource,
       lastQuery: state.lastQuery,
@@ -63,6 +65,7 @@ export function createStudioController(client, onChange = () => {}) {
     searchEpoch += 1;
     selectEpoch += 1;
     state.connected = false;
+    state.connecting = false;
     state.busy = false;
     state.catalogSource = "search";
     state.lastQuery = "";
@@ -89,13 +92,17 @@ export function createStudioController(client, onChange = () => {}) {
   }
 
   async function connect() {
+    if (state.connecting) {
+      return { dropped: true };
+    }
     const opEpoch = ++sessionEpoch;
     searchEpoch += 1;
     selectEpoch += 1;
     state.busy = true;
+    state.connecting = true;
     state.errorCode = null;
     state.errorMessage = null;
-    state.notice = "Connexion en cours…";
+    state.notice = "Terminez la connexion dans votre navigateur.";
     emit();
 
     try {
@@ -104,6 +111,7 @@ export function createStudioController(client, onChange = () => {}) {
         return { dropped: true };
       }
       state.connected = true;
+      state.connecting = false;
       state.busy = false;
       state.notice = "Connecté en lecture seule (mémoire uniquement).";
       emit();
@@ -112,7 +120,13 @@ export function createStudioController(client, onChange = () => {}) {
       if (opEpoch !== sessionEpoch) {
         return { dropped: true };
       }
+      state.connecting = false;
       const code = applyError(err);
+      if (code === "offline") {
+        state.errorMessage =
+          "Connexion impossible : vérifiez la configuration locale OAuth Desktop et votre connexion réseau.";
+        state.notice = state.errorMessage;
+      }
       emit();
       return { ok: false, code };
     }
@@ -379,7 +393,9 @@ function mountStudioUi() {
     els.accountBadge.setAttribute("data-connected", snapshot.connected ? "true" : "false");
     els.accountBadge.textContent = snapshot.connected ? "Connecté" : "Déconnecté";
     els.accountToggle.setAttribute("aria-pressed", snapshot.connected ? "true" : "false");
-    els.accountToggle.textContent = snapshot.connected ? "Se déconnecter" : "Se connecter";
+    els.accountToggle.textContent = snapshot.connecting
+      ? "Annuler la connexion"
+      : snapshot.connected ? "Se déconnecter" : "Se connecter";
     els.searchSubmit.disabled = snapshot.busy;
   }
 
@@ -760,7 +776,8 @@ function mountStudioUi() {
   });
 
   els.accountToggle.addEventListener("click", () => {
-    if (controller.getSnapshot().connected) {
+    const { connected, connecting } = controller.getSnapshot();
+    if (connected || connecting) {
       controller.disconnect();
     } else {
       controller.connect();

@@ -185,7 +185,35 @@ export async function runSearchTests() {
   assert(controller.getSnapshot().connected === false, "session locale purgée sur signed_out");
   log.push("OK gestion d’erreur signed_out");
 
-  // 7. Vérification qu'aucun champ inattendu n'est envoyé
+  const pendingLogin = deferred();
+  const cancellable = createStudioController({
+    connect: () => pendingLogin.promise,
+    disconnect: async () => ({ status: "disconnected" }),
+  });
+  const login = cancellable.connect();
+  assert(cancellable.getSnapshot().connecting, "annulation disponible pendant la connexion");
+  assert((await cancellable.connect()).dropped === true, "pas de seconde connexion concurrente");
+  await cancellable.disconnect();
+  pendingLogin.resolve({ status: "connected" });
+  assert((await login).dropped === true, "succès tardif après annulation ignoré");
+  assert(!cancellable.getSnapshot().connected && !cancellable.getSnapshot().connecting, "état déconnecté");
+  log.push("OK annulation de la connexion");
+
+  // 8. Erreur offline à la connexion : message compréhensible sans fuite de fichier
+  const offlineController = createStudioController({
+    connect: () => Promise.reject("offline"),
+    disconnect: async () => ({ status: "disconnected" }),
+  });
+  const offlineRes = await offlineController.connect();
+  assert(offlineRes.ok === false && offlineRes.code === "offline", "erreur offline retournée");
+  const offlineMsg = offlineController.getSnapshot().errorMessage;
+  assert(
+    offlineMsg.includes("OAuth Desktop") && !offlineMsg.includes("\\") && !offlineMsg.includes(".json"),
+    "message offline explicite sans chemin ni contenu"
+  );
+  log.push("OK message offline OAuth Desktop");
+
+  // Vérification qu'aucun champ inattendu n'est envoyé
   for (const call of calls) {
     const keys = Object.keys(call.payload).sort().join(",");
     if (call.command === "connect" || call.command === "disconnect" || call.command === "close_player") {

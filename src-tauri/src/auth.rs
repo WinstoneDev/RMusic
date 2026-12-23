@@ -1,9 +1,9 @@
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
-use serde_json::Value;
+use serde::Deserialize;
 use sha2::{Digest, Sha256};
 use std::{
     fmt,
-    io::{BufRead, BufReader, Read, Write},
+    io::{Read, Write},
     net::{TcpListener, TcpStream},
     sync::{
         atomic::{AtomicBool, Ordering},
@@ -172,36 +172,41 @@ pub struct AccessToken {
 
 impl AccessToken {
     pub fn from_token_response(body: &str, now: Instant) -> Result<Self, AuthError> {
-        let json: Value = serde_json::from_str(body).map_err(|_| AuthError::InvalidResponse)?;
-        let token_type = json["token_type"].as_str().unwrap_or_default();
-        if !token_type.eq_ignore_ascii_case("bearer") {
+        #[derive(Deserialize)]
+        struct TokenResponse<'a> {
+            access_token: &'a str,
+            token_type: &'a str,
+            scope: Option<&'a str>,
+            expires_in: u64,
+        }
+        let response: TokenResponse<'_> =
+            serde_json::from_str(body).map_err(|_| AuthError::InvalidResponse)?;
+        if !response.token_type.eq_ignore_ascii_case("bearer") {
             return Err(AuthError::InvalidResponse);
         }
-        let scope = json["scope"].as_str().ok_or(AuthError::InvalidScope)?;
+        let scope = response.scope.ok_or(AuthError::InvalidScope)?;
         if !has_exact_readonly_scope(scope) {
             return Err(AuthError::InvalidScope);
         }
-        let expires_in = json["expires_in"]
-            .as_u64()
-            .filter(|&seconds| seconds > 0 && seconds <= 86_400)
-            .ok_or(AuthError::InvalidResponse)?;
-        let access_token = json["access_token"]
-            .as_str()
-            .filter(|token| !token.is_empty())
-            .ok_or(AuthError::InvalidResponse)?
-            .to_owned();
+        if !(1..=86_400).contains(&response.expires_in) || response.access_token.is_empty() {
+            return Err(AuthError::InvalidResponse);
+        }
         let expires_at = now
-            .checked_add(Duration::from_secs(expires_in))
+            .checked_add(Duration::from_secs(response.expires_in))
             .ok_or(AuthError::InvalidResponse)?;
         // Intentionally ignore `refresh_token` if present (D14).
         Ok(Self {
-            value: access_token,
+            value: response.access_token.to_owned(),
             expires_at,
         })
     }
 
     pub fn is_expired(&self, now: Instant) -> bool {
         now >= self.expires_at
+    }
+
+    pub(crate) fn expires_at(&self) -> Instant {
+        self.expires_at
     }
 
     pub fn bearer_header_value(&self, now: Instant) -> Result<String, AuthError> {
@@ -292,19 +297,21 @@ pub struct LoopbackCallback {
     listener: TcpListener,
     redirect_uri: String,
     cancel: Arc<AtomicBool>,
-    consumed: bool,
 }
 
 impl LoopbackCallback {
     pub fn bind() -> Result<Self, AuthError> {
+        Self::bind_with_cancel(Arc::new(AtomicBool::new(false)))
+    }
+
+    pub(crate) fn bind_with_cancel(cancel: Arc<AtomicBool>) -> Result<Self, AuthError> {
         let listener = TcpListener::bind("127.0.0.1:0").map_err(|_| AuthError::Io)?;
         listener.set_nonblocking(true).map_err(|_| AuthError::Io)?;
         let port = listener.local_addr().map_err(|_| AuthError::Io)?.port();
         Ok(Self {
             listener,
             redirect_uri: format!("http://127.0.0.1:{port}{CALLBACK_PATH}"),
-            cancel: Arc::new(AtomicBool::new(false)),
-            consumed: false,
+            cancel,
         })
     }
 
@@ -319,14 +326,10 @@ impl LoopbackCallback {
     /// Waits for a single valid callback carrying `expected_state`, then stops
     /// listening regardless of success, error, cancellation, or timeout.
     pub fn wait_for_code(
-        mut self,
+        self,
         expected_state: &str,
         timeout: Duration,
     ) -> Result<String, AuthError> {
-        if self.consumed {
-            return Err(AuthError::Replay);
-        }
-        self.consumed = true;
         let deadline = Instant::now()
             .checked_add(timeout)
             .ok_or(AuthError::InvalidResponse)?;
@@ -339,7 +342,7 @@ impl LoopbackCallback {
             }
             match self.listener.accept() {
                 Ok((stream, _)) => {
-                    return handle_callback(stream, expected_state);
+                    return handle_callback(stream, expected_state, &self.cancel, deadline);
                 }
                 Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
                     thread::sleep(Duration::from_millis(15));
@@ -350,28 +353,46 @@ impl LoopbackCallback {
     }
 }
 
-fn handle_callback(mut stream: TcpStream, expected_state: &str) -> Result<String, AuthError> {
+fn handle_callback(
+    mut stream: TcpStream,
+    expected_state: &str,
+    cancel: &AtomicBool,
+    deadline: Instant,
+) -> Result<String, AuthError> {
+    stream.set_nonblocking(false).map_err(|_| AuthError::Io)?;
     stream
-        .set_read_timeout(Some(Duration::from_secs(2)))
+        .set_read_timeout(Some(Duration::from_millis(100)))
         .map_err(|_| AuthError::Io)?;
-    let mut reader = BufReader::new(&stream);
-    let mut line = String::new();
-    let read = (&mut reader)
-        .take(MAX_REQUEST_LINE_BYTES as u64 + 1)
-        .read_line(&mut line)
+    stream
+        .set_write_timeout(Some(Duration::from_millis(100)))
         .map_err(|_| AuthError::Io)?;
-    // Drain request headers (capped) so Windows closes cleanly without TCP RST.
-    let mut header = String::new();
-    for _ in 0..32 {
-        header.clear();
-        match (&mut reader).take(1024).read_line(&mut header) {
-            Ok(0) | Err(_) => break,
-            Ok(_) if header == "\r\n" || header == "\n" => break,
-            Ok(_) => {}
+    let deadline = deadline.min(Instant::now() + Duration::from_secs(2));
+    let mut request = Vec::new();
+    let mut chunk = [0; 1024];
+    while !request.windows(4).any(|bytes| bytes == b"\r\n\r\n") {
+        if cancel.load(Ordering::Acquire) {
+            return Err(AuthError::Canceled);
+        }
+        if Instant::now() >= deadline {
+            return Err(AuthError::Expired);
+        }
+        match stream.read(&mut chunk) {
+            Ok(0) => return Err(AuthError::InvalidResponse),
+            Ok(size) => request.extend_from_slice(&chunk[..size]),
+            Err(error)
+                if matches!(
+                    error.kind(),
+                    std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut
+                ) => {}
+            Err(_) => return Err(AuthError::Io),
+        }
+        if request.len() > 16 * 1024 {
+            return Err(AuthError::InvalidResponse);
         }
     }
-    drop(reader);
-    if read == 0 || line.len() > MAX_REQUEST_LINE_BYTES {
+    let request = std::str::from_utf8(&request).map_err(|_| AuthError::InvalidResponse)?;
+    let line = request.split("\r\n").next().unwrap_or_default();
+    if line.is_empty() || line.len() > MAX_REQUEST_LINE_BYTES {
         respond(&mut stream, "400 Bad Request", "Requête invalide.");
         return Err(AuthError::InvalidResponse);
     }
@@ -386,7 +407,7 @@ fn handle_callback(mut stream: TcpStream, expected_state: &str) -> Result<String
     }
     let parsed =
         Url::parse(&format!("http://127.0.0.1{target}")).map_err(|_| AuthError::InvalidResponse)?;
-    if parsed.path() != CALLBACK_PATH {
+    if parsed.path() != CALLBACK_PATH || parsed.fragment().is_some() {
         respond(&mut stream, "404 Not Found", "Chemin non reconnu.");
         return Err(AuthError::InvalidResponse);
     }
@@ -418,6 +439,9 @@ fn handle_callback(mut stream: TcpStream, expected_state: &str) -> Result<String
     }
 
     if let Some(err) = error {
+        if code.is_some() {
+            return Err(AuthError::InvalidResponse);
+        }
         respond(
             &mut stream,
             "200 OK",
@@ -453,7 +477,7 @@ fn respond(stream: &mut TcpStream, status: &str, message: &str) {
     );
     let _ = write!(
         stream,
-        "HTTP/1.1 {status}\r\nContent-Type: text/html; charset=utf-8\r\nCache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+        "HTTP/1.1 {status}\r\nContent-Type: text/html; charset=utf-8\r\nCache-Control: no-store\r\nReferrer-Policy: no-referrer\r\nContent-Security-Policy: default-src 'none'; frame-ancestors 'none'\r\nX-Content-Type-Options: nosniff\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
         body.len()
     );
     let _ = stream.flush();
@@ -471,7 +495,7 @@ fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
     diff == 0
 }
 
-fn clear_string(secret: &mut String) {
+pub(crate) fn clear_string(secret: &mut String) {
     // SAFETY: filling the owned Vec<u8> with ASCII 0 preserves valid UTF-8.
     unsafe {
         for byte in secret.as_bytes_mut() {

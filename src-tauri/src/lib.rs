@@ -3,6 +3,7 @@ pub mod auth;
 pub mod commands;
 pub mod https;
 pub mod navigation;
+mod oauth;
 mod platform;
 #[cfg(feature = "player-bench")]
 pub mod player;
@@ -17,6 +18,8 @@ pub fn has_identity_bench_package() -> bool {
 }
 
 pub fn run() {
+    use tauri::Manager;
+
     let result = tauri::Builder::default()
         .manage(commands::StudioState::new())
         .invoke_handler(tauri::generate_handler![
@@ -32,9 +35,23 @@ pub fn run() {
             window::open(app.handle(), None, None)?;
             Ok(())
         })
-        .run(tauri::generate_context!());
-    if result.is_err() {
-        eprintln!("Impossible de démarrer RMusic.");
-        std::process::exit(1);
+        .on_window_event(|window, event| {
+            if window.label() == commands::STUDIO_WINDOW_LABEL
+                && matches!(event, tauri::WindowEvent::Destroyed)
+            {
+                let _ = window.state::<commands::StudioState>().shutdown();
+            }
+        })
+        .build(tauri::generate_context!());
+    match result {
+        Ok(app) => app.run(|handle, event| {
+            if matches!(event, tauri::RunEvent::Exit) {
+                let _ = handle.state::<commands::StudioState>().shutdown();
+            }
+        }),
+        Err(_) => {
+            eprintln!("Impossible de démarrer RMusic.");
+            std::process::exit(1);
+        }
     }
 }

@@ -97,6 +97,26 @@ pub trait HttpTransport {
     fn get(&self, url: &Url, bearer_header: &str) -> Result<HttpResponse, ApiError>;
 }
 
+pub trait ApiSession {
+    fn authorize(&mut self, now: Instant) -> Result<(u64, String), ApiError>;
+    fn validate_generation(&mut self, generation: u64) -> Result<(), ApiError>;
+}
+
+impl ApiSession for SessionStore {
+    fn authorize(&mut self, now: Instant) -> Result<(u64, String), ApiError> {
+        let bearer = self.active_token(now)?.bearer_header_value(now)?;
+        Ok((self.generation(), bearer))
+    }
+
+    fn validate_generation(&mut self, generation: u64) -> Result<(), ApiError> {
+        if self.is_generation_current(generation) {
+            Ok(())
+        } else {
+            Err(ApiError::Canceled)
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum CursorKind {
     Search { query: String },
@@ -190,7 +210,7 @@ pub fn build_playlist_items_url(
 
 /// Stateful in-memory YouTube Data API v3 client that issues opaque references
 /// and cursors bound to the active session generation.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct YoutubeClient {
     next_id: u64,
     cached_generation: u64,
@@ -226,7 +246,7 @@ impl YoutubeClient {
 
     pub fn search<T: HttpTransport>(
         &mut self,
-        session: &mut SessionStore,
+        session: &mut impl ApiSession,
         transport: &T,
         query: &str,
         cursor: Option<&str>,
@@ -247,7 +267,7 @@ impl YoutubeClient {
         };
         let url = build_search_url(query, max_results, page_token.as_deref())?;
         let response = transport.get(&url, &bearer)?;
-        ensure_generation_still_active(session, generation)?;
+        session.validate_generation(generation)?;
         let json = parse_ok_json(response)?;
         let items = json["items"]
             .as_array()
@@ -290,7 +310,7 @@ impl YoutubeClient {
 
     pub fn playlists<T: HttpTransport>(
         &mut self,
-        session: &mut SessionStore,
+        session: &mut impl ApiSession,
         transport: &T,
         cursor: Option<&str>,
         max_results: u8,
@@ -309,7 +329,7 @@ impl YoutubeClient {
         };
         let url = build_playlists_url(max_results, page_token.as_deref())?;
         let response = transport.get(&url, &bearer)?;
-        ensure_generation_still_active(session, generation)?;
+        session.validate_generation(generation)?;
         let json = parse_ok_json(response)?;
         let items = json["items"]
             .as_array()
@@ -330,7 +350,7 @@ impl YoutubeClient {
 
     pub fn playlist_tracks<T: HttpTransport>(
         &mut self,
-        session: &mut SessionStore,
+        session: &mut impl ApiSession,
         transport: &T,
         playlist_ref: &str,
         cursor: Option<&str>,
@@ -366,7 +386,7 @@ impl YoutubeClient {
         };
         let url = build_playlist_items_url(&playlist_id, max_results, page_token.as_deref())?;
         let response = transport.get(&url, &bearer)?;
-        ensure_generation_still_active(session, generation)?;
+        session.validate_generation(generation)?;
         let json = parse_ok_json(response)?;
         let items = json["items"]
             .as_array()
@@ -416,12 +436,10 @@ impl YoutubeClient {
 
     fn authorize(
         &mut self,
-        session: &mut SessionStore,
+        session: &mut impl ApiSession,
         now: Instant,
     ) -> Result<(u64, String), ApiError> {
-        let token = session.active_token(now)?;
-        let bearer = token.bearer_header_value(now)?;
-        let generation = session.generation();
+        let (generation, bearer) = session.authorize(now)?;
         if self.cached_generation != generation {
             self.purge();
             self.cached_generation = generation;
@@ -431,7 +449,7 @@ impl YoutubeClient {
 
     fn next_ref(&mut self, prefix: &str) -> String {
         self.next_id = self.next_id.wrapping_add(1);
-        format!("{prefix}_{}", self.next_id)
+        format!("{prefix}_{}_{}", self.cached_generation, self.next_id)
     }
 
     fn mint_track_ref(&mut self, generation: u64, video_id: &str) -> String {
@@ -500,14 +518,6 @@ impl YoutubeClient {
             return Err(ApiError::SignedOut);
         }
         Ok(entry.clone())
-    }
-}
-
-fn ensure_generation_still_active(session: &SessionStore, generation: u64) -> Result<(), ApiError> {
-    if session.is_generation_current(generation) {
-        Ok(())
-    } else {
-        Err(ApiError::Canceled)
     }
 }
 

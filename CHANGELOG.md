@@ -2,7 +2,8 @@
 
 ## Non publié
 
-- Ajout du transport HTTPS Rust pour les trois lectures YouTube Data API, avec refus des redirections et réponses bornées. Le branchement Studio attend l’intégration OAuth.
+- Ajout du transport HTTPS Rust pour les trois lectures YouTube Data API, avec refus des redirections et réponses bornées.
+- Branchement des commandes Studio sur OAuth Desktop et le transport HTTPS sous Windows. Connexion et requêtes sur des threads de travail, annulation depuis Studio, jeton en mémoire Rust et rejet des résultats d’une session invalidée. Le lancement du Studio intégré et la recette Google restent à valider.
 
 - Ajout du banc de lecture Windows T04 avec saisie locale d’une référence publique, interception WebView2 CDP `Fetch` (`Request` + `Response`) garantissant le `Referer` exact et bloquant les redirections `301/302/303/307/308`.
 - Clôture de l’étude de faisabilité J1 (T05, décision D18) : favorable sur Windows, en attente de confirmation finale pour ouvrir J2.
