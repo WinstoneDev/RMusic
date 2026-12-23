@@ -61,6 +61,8 @@ pub const READ_SCRIPT: &str = r#"(() => {
     const rawArtist = (md && md.artist) || d.author || (barByline ? (barByline.textContent || '').split('•')[0] : '');
     return {
       ready: api || !!v,
+      hasApi: api,
+      hasVideo: !!v,
       signedIn: typeof cfg === 'boolean' ? cfg : null,
       host: String(location.hostname || ''),
       videoId: String(d.video_id || ''),
@@ -253,6 +255,8 @@ fn is_regional_accounts_host(host: &str) -> bool {
 #[serde(default, rename_all = "camelCase")]
 struct RawSnapshot {
     ready: bool,
+    has_api: bool,
+    has_video: bool,
     signed_in: Option<bool>,
     host: String,
     video_id: String,
@@ -272,6 +276,9 @@ struct RawSnapshot {
 #[derive(Clone, Debug, PartialEq)]
 pub struct YtmSnapshot {
     pub ready: bool,
+    pub has_api: bool,
+    pub has_video: bool,
+    pub raw_state: i64,
     pub signed_in: Option<bool>,
     pub host: String,
     pub video_id: Option<String>,
@@ -331,6 +338,9 @@ pub fn parse_snapshot(json: &str) -> Option<YtmSnapshot> {
     };
     Some(YtmSnapshot {
         ready: raw.ready,
+        has_api: raw.has_api,
+        has_video: raw.has_video,
+        raw_state: raw.state as i64,
         signed_in: raw.signed_in,
         host: clean_text(&raw.host),
         video_id,

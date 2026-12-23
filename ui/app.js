@@ -297,6 +297,8 @@ function mountStudioUi() {
     localHistory: [],
     playback: null,
     pollTimer: null,
+    ytmStatusAt: 0,
+    ytmStatusNote: "",
     seeking: false,
     lyricsTrackRef: null,
     lyrics: null,
@@ -1212,9 +1214,33 @@ function mountStudioUi() {
     }
     if (els.playerMetaNote) {
       const isYtm = pb.activeProvider === "youtube_music";
+      if (isYtm && !isPlaying) {
+        const now = Date.now();
+        if (now - uiState.ytmStatusAt > 1200) {
+          uiState.ytmStatusAt = now;
+          client.ytmStatus().then((s) => {
+            if (!s) return;
+            if (s.host && s.host.includes("consent.")) {
+              uiState.ytmStatusNote = "Cookies à valider : cliquez « Session YouTube Music »";
+            } else if ((s.host && s.host.includes("accounts.")) || s.signedIn === false) {
+              uiState.ytmStatusNote = "Connexion requise : cliquez « Session YouTube Music »";
+            } else {
+              uiState.ytmStatusNote =
+                "YouTube Music en pause (" +
+                (s.host || "chargement") +
+                " · api:" + (s.hasApi ? "1" : "0") +
+                " · vid:" + (s.hasVideo ? "1" : "0") +
+                " · st:" + String(s.rawState) + ")";
+            }
+            if (els.playerMetaNote && uiState.playback && uiState.playback.activeProvider === "youtube_music" && uiState.playback.status !== "playing") {
+              els.playerMetaNote.textContent = uiState.ytmStatusNote;
+            }
+          }).catch(() => {});
+        }
+      }
       els.playerMetaNote.textContent = caps.playPause
         ? isYtm
-          ? isPlaying ? "Lecture YouTube Music active" : isLoading ? "Chargement YouTube Music…" : "YouTube Music en pause"
+          ? isPlaying ? "Lecture YouTube Music active" : (uiState.ytmStatusNote || (isLoading ? "Chargement YouTube Music…" : "YouTube Music en pause"))
           : isPlaying ? "Lecture audio locale active" : "Audio local en pause"
         : "Lecture audio indisponible pour cette source";
     }

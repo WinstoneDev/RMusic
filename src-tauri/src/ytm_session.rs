@@ -29,6 +29,10 @@ pub struct YtmStatusDto {
     pub window_open: bool,
     pub login_visible: bool,
     pub ready: bool,
+    pub has_api: bool,
+    pub has_video: bool,
+    pub raw_state: i64,
+    pub host: String,
     pub signed_in: Option<bool>,
     pub ad: bool,
     pub track_title: String,
@@ -287,12 +291,21 @@ impl YtmSession {
 
     pub fn status(&self, app: &AppHandle) -> YtmStatusDto {
         self.trigger_poll(app);
-        let window_open = app.get_webview_window(YTM_WINDOW_LABEL).is_some();
+        let win = app.get_webview_window(YTM_WINDOW_LABEL);
+        let window_open = win.is_some();
+        let url_host = win
+            .and_then(|w| w.url().ok())
+            .and_then(|u| u.host_str().map(str::to_owned))
+            .unwrap_or_default();
         let Ok(guard) = self.data.lock() else {
             return YtmStatusDto {
                 window_open,
                 login_visible: false,
                 ready: false,
+                has_api: false,
+                has_video: false,
+                raw_state: -99,
+                host: url_host,
                 signed_in: None,
                 ad: false,
                 track_title: String::new(),
@@ -300,10 +313,18 @@ impl YtmSession {
             };
         };
         let snap = guard.snapshot.as_ref();
+        let host = snap
+            .map(|s| s.host.clone())
+            .filter(|h| !h.is_empty())
+            .unwrap_or(url_host);
         YtmStatusDto {
             window_open,
             login_visible: guard.login_visible,
             ready: snap.is_some_and(|s| s.ready),
+            has_api: snap.is_some_and(|s| s.has_api),
+            has_video: snap.is_some_and(|s| s.has_video),
+            raw_state: snap.map(|s| s.raw_state).unwrap_or(-99),
+            host,
             signed_in: snap.and_then(|s| s.signed_in),
             ad: snap.is_some_and(|s| s.ad),
             track_title: snap.map(|s| s.title.clone()).unwrap_or_default(),
