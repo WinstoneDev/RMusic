@@ -30,6 +30,8 @@ pub const READ_SCRIPT: &str = r#"(() => {
     const p = document.getElementById('movie_player');
     const v = document.querySelector('video');
     const md = navigator.mediaSession ? navigator.mediaSession.metadata : null;
+    const barTitle = document.querySelector('ytmusic-player-bar .title');
+    const barByline = document.querySelector('ytmusic-player-bar .byline');
     let art = '';
     if (md && md.artwork && md.artwork.length) {
       let best = -1;
@@ -39,22 +41,38 @@ pub const READ_SCRIPT: &str = r#"(() => {
       }
       if (!art) { art = String(md.artwork[0].src || ''); }
     }
+    if (!art) {
+      const barImg = document.querySelector('ytmusic-player-bar img.image');
+      if (barImg && barImg.src) { art = String(barImg.src); }
+    }
     const api = !!(p && typeof p.playVideo === 'function');
     const d = api && typeof p.getVideoData === 'function' ? (p.getVideoData() || {}) : {};
     const cfg = window.ytcfg && typeof window.ytcfg.get === 'function' ? window.ytcfg.get('LOGGED_IN') : null;
+    const playerState = api && typeof p.getPlayerState === 'function' ? Number(p.getPlayerState()) : -2;
+    const videoState = v ? (v.ended ? 0 : v.paused ? 2 : 1) : -2;
+    const effectiveState = playerState === 1 || playerState === 2 || playerState === 3 || playerState === 0
+      ? playerState
+      : videoState;
+    const apiDur = api && typeof p.getDuration === 'function' ? Number(p.getDuration()) || 0 : 0;
+    const vidDur = v && isFinite(v.duration) && v.duration > 0 ? Number(v.duration) : 0;
+    const apiVol = api && typeof p.getVolume === 'function' ? Number(p.getVolume()) : NaN;
+    const vol = isFinite(apiVol) ? apiVol : (v && isFinite(v.volume) ? v.volume * 100 : 100);
+    const muted = api && typeof p.isMuted === 'function' ? p.isMuted() === true : (v ? v.muted === true : false);
+    const rawArtist = (md && md.artist) || d.author || (barByline ? (barByline.textContent || '').split('•')[0] : '');
     return {
-      ready: api,
+      ready: api || !!v,
       signedIn: typeof cfg === 'boolean' ? cfg : null,
+      host: String(location.hostname || ''),
       videoId: String(d.video_id || ''),
-      title: String((md && md.title) || d.title || ''),
-      artist: String((md && md.artist) || d.author || ''),
+      title: String((md && md.title) || d.title || (barTitle ? barTitle.textContent : '') || ''),
+      artist: String(rawArtist || ''),
       album: String((md && md.album) || ''),
       artwork: art,
-      state: api && typeof p.getPlayerState === 'function' ? Number(p.getPlayerState()) : -2,
+      state: effectiveState,
       position: v && isFinite(v.currentTime) ? Number(v.currentTime) : 0,
-      duration: api && typeof p.getDuration === 'function' ? Number(p.getDuration()) || 0 : 0,
-      volume: api && typeof p.getVolume === 'function' ? Number(p.getVolume()) : 100,
-      muted: api && typeof p.isMuted === 'function' ? p.isMuted() === true : false,
+      duration: apiDur > 0 ? apiDur : vidDur,
+      volume: vol,
+      muted: muted,
       ad: !!document.querySelector('#movie_player.ad-showing')
     };
   } catch (_e) {
@@ -94,33 +112,67 @@ impl YtmCommand {
     /// Fixed script for this command. Only Rust-formatted numbers are inserted.
     pub fn script(self) -> String {
         let body = match self {
-            Self::Play => "p.playVideo();".to_owned(),
-            Self::Pause => "p.pauseVideo();".to_owned(),
+            Self::Play => {
+                "if (api) { p.playVideo(); } if (v && v.paused) { v.play().catch(() => {}); } \
+                 if (!api && (!v || v.paused)) { const b = document.querySelector('#play-pause-button, .play-pause-button'); if (b) b.click(); }"
+                    .to_owned()
+            }
+            Self::Pause => {
+                "if (api) { p.pauseVideo(); } if (v && !v.paused) { v.pause(); }"
+                    .to_owned()
+            }
             Self::Toggle => {
-                "if (p.getPlayerState() === 1) { p.pauseVideo(); } else { p.playVideo(); }"
+                "const playing = (api && p.getPlayerState() === 1) || (v && !v.paused); \
+                 if (playing) { if (api) p.pauseVideo(); if (v) v.pause(); } \
+                 else { if (api) p.playVideo(); if (v) v.play().catch(() => {}); }"
                     .to_owned()
             }
-            Self::Next => "p.nextVideo();".to_owned(),
+            Self::Next => {
+                "if (api && typeof p.nextVideo === 'function') { p.nextVideo(); } \
+                 else { const b = document.querySelector('.next-button'); if (b) b.click(); }"
+                    .to_owned()
+            }
             Self::Previous => {
-                "if (p.getCurrentTime() > 3) { p.seekTo(0, true); } else { p.previousVideo(); }"
+                "const pos = v && isFinite(v.currentTime) ? v.currentTime : (api && typeof p.getCurrentTime === 'function' ? p.getCurrentTime() : 0); \
+                 if (pos > 3) { if (api) p.seekTo(0, true); if (v) v.currentTime = 0; } \
+                 else if (api && typeof p.previousVideo === 'function') { p.previousVideo(); } \
+                 else { const b = document.querySelector('.previous-button'); if (b) b.click(); }"
                     .to_owned()
             }
-            Self::SeekMs(ms) => format!("p.seekTo({:.3}, true);", ms / 1000.0),
+            Self::SeekMs(ms) => {
+                let sec = ms / 1000.0;
+                format!("if (api) {{ p.seekTo({sec:.3}, true); }} if (v) {{ v.currentTime = {sec:.3}; }}")
+            }
             Self::Volume(v) => {
                 let level = (v * 100.0).round() as u8;
+                let norm = (level as f64) / 100.0;
                 if level > 0 {
-                    format!("p.setVolume({level}); if (p.isMuted()) {{ p.unMute(); }}")
+                    format!(
+                        "if (api) {{ p.setVolume({level}); if (p.isMuted()) p.unMute(); }} \
+                         if (v) {{ v.volume = {norm:.2}; v.muted = false; }}"
+                    )
                 } else {
-                    "p.setVolume(0);".to_owned()
+                    "if (api) { p.setVolume(0); } if (v) { v.volume = 0; }".to_owned()
                 }
             }
-            Self::Mute(Some(true)) => "p.mute();".to_owned(),
-            Self::Mute(Some(false)) => "p.unMute();".to_owned(),
-            Self::Mute(None) => "if (p.isMuted()) { p.unMute(); } else { p.mute(); }".to_owned(),
+            Self::Mute(Some(true)) => {
+                "if (api) { p.mute(); } if (v) { v.muted = true; }".to_owned()
+            }
+            Self::Mute(Some(false)) => {
+                "if (api) { p.unMute(); } if (v) { v.muted = false; }".to_owned()
+            }
+            Self::Mute(None) => {
+                "const m = api ? p.isMuted() : (v ? v.muted : false); \
+                 if (m) { if (api) p.unMute(); if (v) v.muted = false; } \
+                 else { if (api) p.mute(); if (v) v.muted = true; }"
+                    .to_owned()
+            }
         };
         format!(
             "(() => {{ try {{ const p = document.getElementById('movie_player'); \
-             if (!p || typeof p.playVideo !== 'function') {{ return false; }} {body} return true; \
+             const v = document.querySelector('video'); \
+             const api = !!(p && typeof p.playVideo === 'function'); \
+             if (!api && !v) {{ return false; }} {body} return true; \
              }} catch (_e) {{ return false; }} }})()"
         )
     }
@@ -202,6 +254,7 @@ fn is_regional_accounts_host(host: &str) -> bool {
 struct RawSnapshot {
     ready: bool,
     signed_in: Option<bool>,
+    host: String,
     video_id: String,
     title: String,
     artist: String,
@@ -220,6 +273,7 @@ struct RawSnapshot {
 pub struct YtmSnapshot {
     pub ready: bool,
     pub signed_in: Option<bool>,
+    pub host: String,
     pub video_id: Option<String>,
     pub title: String,
     pub artist: String,
@@ -278,6 +332,7 @@ pub fn parse_snapshot(json: &str) -> Option<YtmSnapshot> {
     Some(YtmSnapshot {
         ready: raw.ready,
         signed_in: raw.signed_in,
+        host: clean_text(&raw.host),
         video_id,
         title: clean_text(&raw.title),
         artist: clean_text(&raw.artist),

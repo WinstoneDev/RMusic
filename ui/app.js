@@ -1066,13 +1066,21 @@ function mountStudioUi() {
     if (pb.currentTrack && (pb.activeProvider === "local" || pb.activeProvider === "youtube_music")) {
       const t = pb.currentTrack;
       const isYtm = pb.activeProvider === "youtube_music";
-      const currentThumb = t.thumbnail || (uiState.localTrack && uiState.localTrack.trackRef === t.trackRef ? uiState.localTrack.thumbnail : null);
+      const prevTrack = uiState.localTrack;
+      const keepPrev = isYtm && prevTrack && (!t.title || t.title.trim().length === 0);
+      const nextTitle = keepPrev ? prevTrack.title : (t.title || (prevTrack ? prevTrack.title : "YouTube Music"));
+      const nextArtist = t.artist && t.artist.trim().length > 0
+        ? t.artist
+        : (keepPrev || isYtm) && prevTrack
+          ? (prevTrack.artist || prevTrack.channel || "")
+          : "";
+      const currentThumb = t.thumbnail || (prevTrack ? prevTrack.thumbnail : null);
       uiState.localTrack = {
         trackRef: t.trackRef,
         provider: pb.activeProvider,
-        title: t.title,
-        channel: t.artist || "",
-        artist: t.artist || "",
+        title: nextTitle,
+        channel: nextArtist,
+        artist: nextArtist,
         album: t.album || "",
         thumbnail: currentThumb,
         availability: t.availability || "candidate",

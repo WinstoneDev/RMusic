@@ -6,7 +6,10 @@
 
 use crate::{
     https::ThumbnailFetcher,
-    provider::{PlaybackStateDto, ProviderCapabilities, ProviderId, RepeatMode, UnifiedTrackDto},
+    provider::{
+        PlaybackStateDto, PlaybackStatus, ProviderCapabilities, ProviderId, RepeatMode,
+        UnifiedTrackDto,
+    },
     ytm::{self, YtmCommand, YtmSnapshot, YTM_HOME},
 };
 use serde::Serialize;
@@ -40,6 +43,8 @@ struct CachedYtm {
     artwork_loading: bool,
     login_visible: bool,
     last_video_id: Option<String>,
+    pending_autoplay: bool,
+    autoplay_attempts: u8,
 }
 
 #[derive(Clone)]
@@ -64,7 +69,12 @@ impl YtmSession {
         }
     }
 
-    fn ensure_window(&self, app: &AppHandle, show: bool) -> Result<WebviewWindow, &'static str> {
+    fn ensure_window(
+        &self,
+        app: &AppHandle,
+        show: bool,
+        initial: Option<Url>,
+    ) -> Result<(WebviewWindow, bool), &'static str> {
         if let Some(existing) = app.get_webview_window(YTM_WINDOW_LABEL) {
             if show {
                 let _ = existing.show();
@@ -73,7 +83,7 @@ impl YtmSession {
                     data.login_visible = true;
                 }
             }
-            return Ok(existing);
+            return Ok((existing, false));
         }
 
         let profile = app
@@ -81,7 +91,10 @@ impl YtmSession {
             .app_local_data_dir()
             .map_err(|_| "player")?
             .join(PROFILE_DIR);
-        let initial_url: Url = YTM_HOME.parse().map_err(|_| "player")?;
+        let initial_url: Url = match initial {
+            Some(url) => url,
+            None => YTM_HOME.parse().map_err(|_| "player")?,
+        };
         let window =
             WebviewWindowBuilder::new(app, YTM_WINDOW_LABEL, WebviewUrl::External(initial_url))
                 .title("RMusic — Connexion YouTube Music")
@@ -89,6 +102,9 @@ impl YtmSession {
                 .min_inner_size(480.0, 360.0)
                 .visible(show)
                 .data_directory(profile)
+                .additional_browser_args(
+                    "--disable-background-timer-throttling --disable-renderer-backgrounding --disable-backgrounding-occluded-windows --autoplay-policy=no-user-gesture-required",
+                )
                 .disable_drag_drop_handler()
                 .devtools(false)
                 .on_new_window(|_, _| tauri::webview::NewWindowResponse::Deny)
@@ -130,11 +146,11 @@ impl YtmSession {
         if let Ok(mut guard) = self.data.lock() {
             guard.login_visible = show;
         }
-        Ok(window)
+        Ok((window, true))
     }
 
     pub fn open_login(&self, app: &AppHandle) -> Result<(), &'static str> {
-        let _ = self.ensure_window(app, true)?;
+        let _ = self.ensure_window(app, true, None)?;
         Ok(())
     }
 
@@ -160,13 +176,20 @@ impl YtmSession {
             })
             .ok_or("invalid")?;
         let target = ytm::watch_url(&video_id, None).ok_or("invalid")?;
-        let window = self.ensure_window(app, false)?;
+        let (window, created) = self.ensure_window(app, false, Some(target.clone()))?;
         let _ = window.hide();
         if let Ok(mut guard) = self.data.lock() {
             guard.login_visible = false;
             guard.last_video_id = Some(video_id);
+            guard.snapshot = None;
+            guard.artwork_url = None;
+            guard.artwork_data_uri = None;
+            guard.pending_autoplay = true;
+            guard.autoplay_attempts = 0;
         }
-        window.navigate(target).map_err(|_| "player")?;
+        if !created {
+            window.navigate(target).map_err(|_| "player")?;
+        }
         self.trigger_poll(app);
         Ok(())
     }
@@ -175,6 +198,11 @@ impl YtmSession {
         let Some(cmd) = YtmCommand::parse(action, value) else {
             return false;
         };
+        if matches!(cmd, YtmCommand::Pause) {
+            if let Ok(mut guard) = self.data.lock() {
+                guard.pending_autoplay = false;
+            }
+        }
         let Some(window) = app.get_webview_window(YTM_WINDOW_LABEL) else {
             return false;
         };
@@ -200,12 +228,13 @@ impl YtmSession {
         }
         let data = self.data.clone();
         let in_flight = self.poll_in_flight.clone();
+        let app_handle = app.clone();
         let res = window.eval_with_callback(ytm::READ_SCRIPT, move |json| {
             in_flight.store(false, Ordering::Release);
             let Some(snap) = ytm::parse_snapshot(&json) else {
                 return;
             };
-            let fetch_url = {
+            let (fetch_url, should_autoplay) = {
                 let Ok(mut guard) = data.lock() else {
                     return;
                 };
@@ -223,13 +252,21 @@ impl YtmSession {
                     guard.artwork_data_uri = None;
                     guard.artwork_loading = true;
                 }
-                guard.snapshot = Some(snap);
-                if need_fetch {
-                    candidate
-                } else {
-                    None
+                let mut autoplay = false;
+                if snap.status == PlaybackStatus::Playing {
+                    guard.pending_autoplay = false;
+                } else if guard.pending_autoplay && snap.ready && guard.autoplay_attempts < 12 {
+                    guard.autoplay_attempts += 1;
+                    autoplay = true;
                 }
+                guard.snapshot = Some(snap);
+                (if need_fetch { candidate } else { None }, autoplay)
             };
+            if should_autoplay {
+                if let Some(win) = app_handle.get_webview_window(YTM_WINDOW_LABEL) {
+                    let _ = win.eval(YtmCommand::Play.script());
+                }
+            }
             if let Some(url) = fetch_url {
                 let data_bg = data.clone();
                 std::thread::spawn(move || {
@@ -282,11 +319,7 @@ impl YtmSession {
             .video_id
             .clone()
             .or_else(|| guard.last_video_id.clone())?;
-        let title = if snap.title.is_empty() {
-            "YouTube Music".to_owned()
-        } else {
-            snap.title.clone()
-        };
+        let title = snap.title.clone();
         let track = UnifiedTrackDto {
             track_ref: format!("ytm_{video_id}"),
             provider: ProviderId::YoutubeMusic,
