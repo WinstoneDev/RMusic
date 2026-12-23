@@ -1224,17 +1224,16 @@ function mountStudioUi() {
           uiState.ytmStatusAt = now;
           client.ytmStatus().then((s) => {
             if (!s) return;
+            if (typeof s.signedIn === "boolean") {
+              uiState.ytmSignedIn = s.signedIn;
+              syncSourceNav();
+            }
             if (s.host && s.host.includes("consent.")) {
-              uiState.ytmStatusNote = "Cookies à valider : cliquez « Session YouTube Music »";
+              uiState.ytmStatusNote = "Cookies à valider dans la fenêtre YouTube Music";
             } else if ((s.host && s.host.includes("accounts.")) || s.signedIn === false) {
-              uiState.ytmStatusNote = "Connexion requise : cliquez « Session YouTube Music »";
+              uiState.ytmStatusNote = "Connexion requise une seule fois dans la fenêtre YouTube Music";
             } else {
-              uiState.ytmStatusNote =
-                "YouTube Music en pause (" +
-                (s.host || "chargement") +
-                " · api:" + (s.hasApi ? "1" : "0") +
-                " · vid:" + (s.hasVideo ? "1" : "0") +
-                " · st:" + String(s.rawState) + ")";
+              uiState.ytmStatusNote = isLoading ? "Chargement YouTube Music…" : "YouTube Music en pause";
             }
             if (els.playerMetaNote && uiState.playback && uiState.playback.activeProvider === "youtube_music" && uiState.playback.status !== "playing") {
               els.playerMetaNote.textContent = uiState.ytmStatusNote;
@@ -1277,7 +1276,8 @@ function mountStudioUi() {
       els.importFolderBtn.hidden = !showImport;
     }
     if (els.ytmLoginBtn) {
-      els.ytmLoginBtn.hidden = uiState.source !== "youtube" && uiState.source !== "home";
+      const needsLogin = uiState.ytmSignedIn === false;
+      els.ytmLoginBtn.hidden = !needsLogin || (uiState.source !== "youtube" && uiState.source !== "home");
     }
   }
 
@@ -1437,10 +1437,14 @@ function mountStudioUi() {
     sCard.appendChild(el("h3", "settings-card-title", "Session YouTube Music"));
     const sessionStateText =
       uiState.ytmSignedIn === true
-        ? "Connectée — votre abonnement Premium s’applique (sans publicité et en arrière-plan)."
-        : "Connectez-vous une fois dans la fenêtre officielle pour activer votre abonnement Premium et éviter les publicités.";
+        ? "Connectée automatiquement en arrière-plan — votre abonnement Premium s’applique sans publicité."
+        : "Une seule connexion est nécessaire : ensuite RMusic se reconnecte automatiquement en arrière-plan et masque la fenêtre tout seul.";
     sCard.appendChild(el("p", "settings-card-desc", sessionStateText));
-    const sBtn = el("button", "btn-header-action", "Ouvrir la session YouTube Music");
+    const sBtn = el(
+      "button",
+      "btn-header-action",
+      uiState.ytmSignedIn === true ? "Gérer la session YouTube Music" : "Connecter YouTube Music"
+    );
     sBtn.type = "button";
     sBtn.addEventListener("click", async () => {
       try {
@@ -2302,6 +2306,19 @@ function mountStudioUi() {
       uiState.audioQuality = s.audioQuality;
     }
   }).catch(() => {});
+  const syncInitialYtmStatus = () => {
+    client.ytmStatus().then((s) => {
+      if (s && typeof s.signedIn === "boolean") {
+        uiState.ytmSignedIn = s.signedIn;
+        syncSourceNav();
+        if (uiState.source === "settings") {
+          renderSettingsCatalog();
+        }
+      }
+    }).catch(() => {});
+  };
+  setTimeout(syncInitialYtmStatus, 1800);
+  setTimeout(syncInitialYtmStatus, 5000);
   client.playerState().then(applyPlaybackState).catch(() => {});
 }
 

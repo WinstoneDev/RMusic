@@ -62,6 +62,8 @@ struct CachedYtm {
     artwork_data_uri: Option<String>,
     artwork_loading: bool,
     login_visible: bool,
+    auto_hide_after_login: bool,
+    login_prompted_once: bool,
     last_video_id: Option<String>,
     pending_autoplay: bool,
     autoplay_attempts: u8,
@@ -157,11 +159,13 @@ impl YtmSession {
                     let _ = window_clone.hide();
                     if let Ok(mut guard) = data.lock() {
                         guard.login_visible = false;
+                        guard.auto_hide_after_login = false;
                     }
                 }
             } else if matches!(event, WindowEvent::Destroyed) {
                 if let Ok(mut guard) = data.lock() {
                     guard.login_visible = false;
+                    guard.auto_hide_after_login = false;
                     guard.snapshot = None;
                 }
             }
@@ -232,8 +236,20 @@ impl YtmSession {
         }
     }
 
+    pub fn prewarm(&self, app: &AppHandle) {
+        self.ensure_settings_loaded(app);
+        if self.ensure_window(app, false, None).is_ok() {
+            self.trigger_poll(app);
+        }
+    }
+
     pub fn open_login(&self, app: &AppHandle) -> Result<(), &'static str> {
         let _ = self.ensure_window(app, true, None)?;
+        if let Ok(mut guard) = self.data.lock() {
+            guard.auto_hide_after_login = true;
+            guard.login_prompted_once = true;
+        }
+        self.trigger_poll(app);
         Ok(())
     }
 
@@ -243,10 +259,12 @@ impl YtmSession {
         }
         if let Ok(mut guard) = self.data.lock() {
             guard.login_visible = false;
+            guard.auto_hide_after_login = false;
         }
     }
 
     pub fn open_track(&self, app: &AppHandle, destination: &Url) -> Result<(), &'static str> {
+        self.ensure_settings_loaded(app);
         let video_id = destination
             .query_pairs()
             .find(|(k, _)| k == "v")
@@ -259,8 +277,23 @@ impl YtmSession {
             })
             .ok_or("invalid")?;
         let target = ytm::watch_url(&video_id, None).ok_or("invalid")?;
-        let (window, created) = self.ensure_window(app, false, Some(target.clone()))?;
-        let _ = window.hide();
+        let should_prompt_login = self
+            .data
+            .lock()
+            .ok()
+            .map(|g| {
+                g.snapshot.as_ref().and_then(|s| s.signed_in) == Some(false)
+                    && !g.login_prompted_once
+            })
+            .unwrap_or(false);
+        let (window, created) =
+            self.ensure_window(app, should_prompt_login, Some(target.clone()))?;
+        if should_prompt_login {
+            let _ = window.show();
+            let _ = window.set_focus();
+        } else {
+            let _ = window.hide();
+        }
         let can_soft_load = !created
             && self
                 .data
@@ -269,7 +302,11 @@ impl YtmSession {
                 .and_then(|g| g.snapshot.as_ref().map(|s| s.has_api))
                 .unwrap_or(false);
         if let Ok(mut guard) = self.data.lock() {
-            guard.login_visible = false;
+            guard.login_visible = should_prompt_login;
+            if should_prompt_login {
+                guard.auto_hide_after_login = true;
+                guard.login_prompted_once = true;
+            }
             guard.last_video_id = Some(video_id.clone());
             if !can_soft_load {
                 guard.snapshot = None;
@@ -338,7 +375,7 @@ impl YtmSession {
             let Some(snap) = ytm::parse_snapshot(&json) else {
                 return;
             };
-            let (fetch_url, should_autoplay, apply_quality) = {
+            let (fetch_url, should_autoplay, apply_quality, auto_hide_video) = {
                 let Ok(mut guard) = data.lock() else {
                     return;
                 };
@@ -356,6 +393,19 @@ impl YtmSession {
                     guard.artwork_data_uri = None;
                     guard.artwork_loading = true;
                 }
+                let auto_hide_video = if guard.login_visible
+                    && guard.auto_hide_after_login
+                    && snap.signed_in == Some(true)
+                    && snap.host == "music.youtube.com"
+                {
+                    guard.login_visible = false;
+                    guard.auto_hide_after_login = false;
+                    guard.pending_autoplay = guard.last_video_id.is_some();
+                    guard.autoplay_attempts = 0;
+                    Some(guard.last_video_id.clone())
+                } else {
+                    None
+                };
                 let mut autoplay = false;
                 if snap.status == PlaybackStatus::Playing {
                     guard.pending_autoplay = false;
@@ -378,8 +428,23 @@ impl YtmSession {
                     if need_fetch { candidate } else { None },
                     autoplay,
                     apply_quality,
+                    auto_hide_video,
                 )
             };
+            if let Some(resume_id) = auto_hide_video {
+                if let Some(win) = app_handle.get_webview_window(YTM_WINDOW_LABEL) {
+                    let _ = win.hide();
+                    if let Some(video_id) = resume_id {
+                        if let Some(script) = ytm::load_video_script(&video_id) {
+                            let _ = win.eval(ytm::NO_BEFOREUNLOAD_SCRIPT);
+                            let _ = win.eval(script);
+                        } else if let Some(target) = ytm::watch_url(&video_id, None) {
+                            let _ = win.eval(ytm::NO_BEFOREUNLOAD_SCRIPT);
+                            let _ = win.navigate(target);
+                        }
+                    }
+                }
+            }
             if let Some(quality) = apply_quality {
                 if let Some(win) = app_handle.get_webview_window(YTM_WINDOW_LABEL) {
                     let _ = win.eval(quality.quality_script());

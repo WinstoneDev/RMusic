@@ -117,6 +117,9 @@ pub const READ_SCRIPT: &str = r#"(() => {
     const api = !!(p && typeof p.playVideo === 'function');
     const d = api && typeof p.getVideoData === 'function' ? (p.getVideoData() || {}) : {};
     const cfg = window.ytcfg && typeof window.ytcfg.get === 'function' ? window.ytcfg.get('LOGGED_IN') : null;
+    const hasSignInLink = !!document.querySelector('ytmusic-nav-bar a.sign-in-link, ytmusic-nav-bar a[href*="ServiceLogin"]');
+    const hasAvatarBtn = !!document.querySelector('ytmusic-nav-bar #avatar-btn, ytmusic-nav-bar ytmusic-settings-button#button img');
+    const signedIn = typeof cfg === 'boolean' ? cfg : (hasSignInLink ? false : (hasAvatarBtn ? true : null));
     const playerState = api && typeof p.getPlayerState === 'function' ? Number(p.getPlayerState()) : -2;
     const videoState = v ? (v.ended ? 0 : v.paused ? 2 : 1) : -2;
     const effectiveState = playerState === 1 || playerState === 2 || playerState === 3 || playerState === 0
@@ -132,7 +135,7 @@ pub const READ_SCRIPT: &str = r#"(() => {
       ready: api || !!v,
       hasApi: api,
       hasVideo: !!v,
-      signedIn: typeof cfg === 'boolean' ? cfg : null,
+      signedIn: signedIn,
       host: String(location.hostname || ''),
       videoId: String(d.video_id || ''),
       title: String((md && md.title) || d.title || (barTitle ? barTitle.textContent : '') || ''),

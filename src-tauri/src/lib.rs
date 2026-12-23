@@ -59,6 +59,7 @@ pub fn run() {
         ])
         .setup(|app| {
             window::open_studio(app.handle())?;
+            app.state::<ytm_session::YtmSession>().prewarm(app.handle());
             #[cfg(target_os = "windows")]
             if let Some(studio) = app.get_webview_window(commands::STUDIO_WINDOW_LABEL) {
                 if let Ok(hwnd) = studio.hwnd() {
