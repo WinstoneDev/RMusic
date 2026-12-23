@@ -1,0 +1,53 @@
+name: Signaler un problème
+description: Décrire une anomalie reproductible sans divulguer de données de compte.
+title: "[Bug] "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Pour une vulnérabilité, suivre SECURITY.md et utiliser le signalement privé.
+        Ne joindre aucun cookie, jeton, compte, profil, URL de connexion, capture privée ou journal brut.
+  - type: input
+    id: version
+    attributes:
+      label: Version ou commit testé
+      description: Préciser s’il s’agit du prototype ou d’une préversion.
+    validations:
+      required: true
+  - type: dropdown
+    id: platform
+    attributes:
+      label: Système
+      options:
+        - Windows
+        - macOS
+        - Linux
+        - Documentation ou CI
+    validations:
+      required: true
+  - type: input
+    id: runtime
+    attributes:
+      label: Version du système et du moteur
+      description: Indiquer WebView2, macOS pour WKWebView ou WebKitGTK et la distribution, si applicable.
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: Comment reproduire le problème
+      description: Décrire les actions, en précisant si la fenêtre vient d’être ouverte ou relancée.
+    validations:
+      required: true
+  - type: textarea
+    id: result
+    attributes:
+      label: Résultat attendu et résultat observé
+      description: Si cela concerne la lecture ou la connexion, indiquer si le même parcours fonctionne dans le navigateur habituel.
+    validations:
+      required: true
+  - type: checkboxes
+    id: privacy
+    attributes:
+      label: Confidentialité
+      options:
+        - label: J’ai retiré toute donnée privée de ce signalement.
+          required: true

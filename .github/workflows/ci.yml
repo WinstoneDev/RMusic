@@ -1,0 +1,83 @@
+name: Vérification
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# T01 supprime cette dérogation dès que le projet Cargo existe.
+env:
+  ALLOW_DOCS_ONLY: 'true'
+
+jobs:
+  verify:
+    name: Vérification (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, macos-15, ubuntu-24.04]
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Récupérer le dépôt
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Vérifier les documents et les modèles GitHub
+        run: |
+          for file in AGENTS.md README.md CONTRIBUTING.md SECURITY.md LICENSE CHANGELOG.md \
+            docs/PLAN.md docs/DECISIONS.md docs/ESSAI.md .github/pull_request_template.md \
+            .github/ISSUE_TEMPLATE/{config,bug,feature}.yml; do
+            test -s "$file" || { echo "Fichier absent ou vide -- $file"; exit 1; }
+          done
+          grep -Fiq 'non officiel' README.md
+          grep -Fq 'T01' docs/PLAN.md
+          grep -Fq 'T02' docs/PLAN.md
+          grep -Fq 'MIT License' LICENSE
+
+      - name: Contrôler la présence du projet Rust
+        id: project
+        run: |
+          if test -f src-tauri/Cargo.toml; then
+            test -s src-tauri/Cargo.toml
+            test -s src-tauri/Cargo.lock
+            echo "rust=true" >> "$GITHUB_OUTPUT"
+          elif test "${ALLOW_DOCS_ONLY:-false}" = true && ! test -d src-tauri && ! test -f Cargo.toml; then
+            echo "rust=false" >> "$GITHUB_OUTPUT"
+            echo "Documents seuls. Aucun binaire compilé ni testé." >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "::error::Manifeste src-tauri/Cargo.toml absent"
+            exit 1
+          fi
+
+      - name: Installer les dépendances Tauri de Linux
+        if: steps.project.outputs.rust == 'true' && runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential curl wget file pkg-config libssl-dev libxdo-dev \
+            libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev patchelf
+
+      - name: Préparer Rust stable
+        if: steps.project.outputs.rust == 'true'
+        run: |
+          rustup toolchain install stable --profile minimal --component rustfmt,clippy
+          rustup default stable
+          rustc --version
+          cargo --version
+
+      - name: Vérifier, tester et compiler le projet
+        if: steps.project.outputs.rust == 'true'
+        working-directory: src-tauri
+        run: |
+          cargo fmt --check
+          cargo clippy --locked --all-targets -- -D warnings
+          cargo test --locked
+          cargo build --locked

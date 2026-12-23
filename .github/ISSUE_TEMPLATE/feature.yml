@@ -1,0 +1,29 @@
+name: Proposer une amélioration
+description: Décrire un besoin, la plateforme concernée et le résultat souhaité.
+title: "[Idée] "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Consulter docs/PLAN.md avant de proposer un changement. Le projet exclut les téléchargements,
+        le blocage des publicités et les contournements de connexion, de Premium ou de DRM.
+        Ne publier aucune donnée personnelle.
+  - type: textarea
+    id: need
+    attributes:
+      label: Quel problème voulez-vous résoudre et sur quel système ?
+      description: Donner un scénario concret et, si possible, la tâche du plan concernée.
+    validations:
+      required: true
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: Comment vérifier que le besoin est satisfait ?
+      description: Préciser l’action, le résultat visible et les limites acceptables.
+    validations:
+      required: true
+  - type: textarea
+    id: impacts
+    attributes:
+      label: Autres possibilités et conséquences
+      description: Signaler notamment les permissions, données ou dépendances supplémentaires envisagées.

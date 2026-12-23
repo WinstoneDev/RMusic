@@ -1,0 +1,23 @@
+# Kit d’amorçage local
+/kit-lecteur-ytmusic.zip
+
+# Cargo et Tauri
+/target/
+/src-tauri/target/
+/src-tauri/gen/schemas/
+**/*.rs.bk
+
+# Fichiers locaux et secrets
+.env
+.env.*
+!.env.example
+*.pfx
+*.p12
+*.key
+*.pem
+*.log
+*.har
+*.dmp
+*.WebView2/
+.DS_Store
+Thumbs.db
