@@ -1,3 +1,18 @@
+import { createWelcome, finishShelves } from "./home.js";
+import {
+  clearChildren,
+  createErrorCard,
+  createStateCard,
+  createThumb,
+  el,
+  formatIndex,
+  formatRelativeDate,
+  isSafeDataImage,
+} from "./dom.js";
+import { createNavHistory } from "./history-nav.js";
+import { renderSettingsView } from "./settings.js";
+import { renderArtistView } from "./artist.js";
+import { renderLibraryView } from "./library.js";
 /* RMusic Studio — Contrôleur de recherche, compte et interface locale (T11). */
 import {
   createStudioClient,
@@ -297,11 +312,12 @@ function mountStudioUi() {
     libraryFilter: "",
     activePersonalPlaylistId: null,
     renamingPersonalPlaylistId: null,
+    playlistFilter: "",
+    playlistSort: "order",
     catalogSource: "search", // "search" | "playlist"
     view: "library", // "library" | "listening"
     localTracks: [],
     localQuery: "",
-    localHistory: [],
     audioQuality: "auto",
     ytmSignedIn: null,
     playback: null,
@@ -314,8 +330,7 @@ function mountStudioUi() {
     activeLyricIdx: -1,
     localTrack: null, // piste sélectionnée localement (aucune fenêtre vidéo ouverte)
     localOriginLabel: "",
-    queueCollapsed: window.innerWidth <= COMPACT_BREAKPOINT,
-    userToggledQueue: false,
+    queueCollapsed: true,
     pendingFocusKey: null,
     playlistNotice: "",
     playlistsAutoLoadedForSession: false,
@@ -330,6 +345,8 @@ function mountStudioUi() {
     searchForm: document.getElementById("search-form"),
     searchInput: document.getElementById("search-input"),
     searchSubmit: document.getElementById("search-submit"),
+    navBackBtn: document.getElementById("nav-back-btn"),
+    navForwardBtn: document.getElementById("nav-forward-btn"),
     accountBadge: document.getElementById("account-badge"),
     accountToggle: document.getElementById("account-toggle"),
     liveStatus: document.getElementById("live-status"),
@@ -533,79 +550,6 @@ function mountStudioUi() {
     );
   }
 
-  function clearChildren(node) {
-    while (node.firstChild) {
-      node.removeChild(node.firstChild);
-    }
-  }
-
-  function el(tag, className, text) {
-    const node = document.createElement(tag);
-    if (className) {
-      node.className = className;
-    }
-    if (typeof text === "string") {
-      node.textContent = text;
-    }
-    return node;
-  }
-
-  function createStateCard(title, description, buttonLabel, onAction) {
-    const card = el("div", "state-block");
-    card.appendChild(el("p", "state-title", title));
-    if (description) {
-      card.appendChild(el("p", "state-text", description));
-    }
-    if (buttonLabel && onAction) {
-      const btn = el("button", "btn-text-action", buttonLabel);
-      btn.type = "button";
-      btn.addEventListener("click", onAction);
-      card.appendChild(btn);
-    }
-    return card;
-  }
-
-  function createErrorCard(title, description, buttonLabel, onAction) {
-    const card = el("div", "error-block");
-    card.appendChild(el("p", "error-title", title));
-    card.appendChild(el("p", "error-text", description));
-    if (buttonLabel && onAction) {
-      const btn = el("button", "btn-text-action", buttonLabel);
-      btn.type = "button";
-      btn.addEventListener("click", onAction);
-      card.appendChild(btn);
-    }
-    return card;
-  }
-
-  function formatIndex(index) {
-    return String(index + 1).padStart(2, "0");
-  }
-
-  function isSafeDataImage(value) {
-    return (
-      typeof value === "string" &&
-      (value.startsWith("data:image/jpeg;base64,") ||
-        value.startsWith("data:image/png;base64,") ||
-        value.startsWith("data:image/webp;base64,"))
-    );
-  }
-
-  function createThumb(thumbnail, extraClass) {
-    if (!isSafeDataImage(thumbnail)) {
-      return null;
-    }
-    const frame = el("span", "thumb-frame " + extraClass);
-    frame.setAttribute("aria-hidden", "true");
-    const img = document.createElement("img");
-    img.className = "thumb-img";
-    img.src = thumbnail;
-    img.alt = "";
-    img.decoding = "async";
-    frame.appendChild(img);
-    return frame;
-  }
-
   function createPlaylistIcon() {
     const ns = "http://www.w3.org/2000/svg";
     const svg = document.createElementNS(ns, "svg");
@@ -761,6 +705,7 @@ function mountStudioUi() {
 
   function renderPlayerSlot(snapshot) {
     const activeTrack = uiState.localTrack || snapshot.selectedTrack;
+    refreshCover(activeTrack);
     if (!activeTrack) {
       const closeHadFocus = document.activeElement === els.playerClose;
       els.playerSlot.setAttribute("data-has-track", "false");
@@ -934,14 +879,7 @@ function mountStudioUi() {
     }
 
     if (!snapshot.connected) {
-      els.playlistsBody.appendChild(
-        createStateCard(
-          "Retrouvez vos playlists",
-          "Connectez-vous pour accéder à votre bibliothèque musicale.",
-          "Se connecter",
-          () => controller.connect()
-        )
-      );
+      els.playlistsBody.appendChild(el("p", "rail-note", "Vos playlists YouTube apparaîtront ici après connexion."));
       restorePlaylistsFocus(savedFocus);
       return;
     }
@@ -987,7 +925,10 @@ function mountStudioUi() {
       btn.appendChild(thumbNode || createPlaylistIcon());
       btn.appendChild(el("span", "playlist-title", pl.title));
       btn.addEventListener("click", () => {
+        setView("library");
+        uiState.source = "youtube";
         uiState.catalogSource = "playlist";
+        syncSourceNav();
         playlists.openPlaylist(pl.playlistRef, null);
       });
       li.appendChild(btn);
@@ -1167,6 +1108,14 @@ function mountStudioUi() {
     }
   }
 
+  let lastCover;
+  function refreshCover(track) {
+    const src = track && track.thumbnail;
+    if (src === lastCover) return;
+    lastCover = src;
+    const cover = document.getElementById("mini-cover");
+    cover.replaceChildren(createThumb(src, "mini-image") || createPlaylistIcon());
+  }
   function applyPlaybackState(pb) {
     if (!pb || typeof pb !== "object") {
       return;
@@ -1177,6 +1126,7 @@ function mountStudioUi() {
 
     if (pb.currentTrack && (pb.activeProvider === "local" || pb.activeProvider === "youtube_music")) {
       const t = pb.currentTrack;
+      refreshCover(pb.currentTrack || uiState.localTrack);
       const isYtm = pb.activeProvider === "youtube_music";
       const prevTrack = uiState.localTrack;
       const keepPrev = isYtm && prevTrack && (!t.title || t.title.trim().length === 0);
@@ -1361,7 +1311,113 @@ function mountStudioUi() {
     renderPlayerSlot(controller.getSnapshot());
   }
 
+  const navHistory = createNavHistory({
+    source: uiState.source,
+    historyTab: uiState.historyTab,
+    activePersonalPlaylistId: uiState.activePersonalPlaylistId,
+    artistQuery: uiState.artistQuery,
+    catalogSource: uiState.catalogSource,
+    libraryFilter: uiState.libraryFilter,
+    scrollTop: 0,
+  });
+  let restoringNavHistory = false;
+
+  function syncNavHistoryButtons() {
+    if (els.navBackBtn) {
+      els.navBackBtn.disabled = !navHistory.canBack();
+    }
+    if (els.navForwardBtn) {
+      els.navForwardBtn.disabled = !navHistory.canForward();
+    }
+  }
+
+  function snapshotNavState() {
+    if (restoringNavHistory) return;
+    navHistory.updateCurrentMeta({
+      scrollTop: els.catalogBody ? els.catalogBody.scrollTop : 0,
+      libraryFilter: uiState.libraryFilter,
+    });
+    navHistory.push({
+      source: uiState.source,
+      historyTab: uiState.historyTab,
+      activePersonalPlaylistId: uiState.activePersonalPlaylistId,
+      artistQuery: uiState.artistQuery,
+      catalogSource: uiState.catalogSource,
+      libraryFilter: uiState.libraryFilter,
+      scrollTop: 0,
+    });
+    syncNavHistoryButtons();
+  }
+
+  function restoreNavEntry(entry) {
+    if (!entry) return;
+    restoringNavHistory = true;
+    try {
+      setView("library");
+      uiState.source = entry.source;
+      uiState.historyTab = entry.historyTab;
+      uiState.activePersonalPlaylistId = entry.activePersonalPlaylistId;
+      uiState.catalogSource = entry.catalogSource;
+      uiState.libraryFilter = entry.libraryFilter || "";
+      if (entry.source === "artist" && entry.artistQuery && entry.artistQuery !== uiState.artistQuery) {
+        openArtist(entry.artistQuery, { skipHistory: true });
+      } else {
+        syncSourceNav();
+        renderCatalog(controller.getSnapshot());
+      }
+      if (els.catalogBody) {
+        els.catalogBody.scrollTop = entry.scrollTop || 0;
+      }
+    } finally {
+      restoringNavHistory = false;
+      syncNavHistoryButtons();
+    }
+  }
+
+  if (els.navBackBtn) {
+    els.navBackBtn.addEventListener("click", () => {
+      navHistory.updateCurrentMeta({
+        scrollTop: els.catalogBody ? els.catalogBody.scrollTop : 0,
+        libraryFilter: uiState.libraryFilter,
+      });
+      const prev = navHistory.back();
+      restoreNavEntry(prev);
+    });
+  }
+  if (els.navForwardBtn) {
+    els.navForwardBtn.addEventListener("click", () => {
+      navHistory.updateCurrentMeta({
+        scrollTop: els.catalogBody ? els.catalogBody.scrollTop : 0,
+        libraryFilter: uiState.libraryFilter,
+      });
+      const next = navHistory.forward();
+      restoreNavEntry(next);
+    });
+  }
+
+  function openCollection(tab) {
+    setView("library");
+    uiState.historyTab = tab;
+    uiState.activePersonalPlaylistId = null;
+    uiState.playlistFilter = "";
+    uiState.playlistSort = "order";
+    uiState.libraryFilter = "";
+    uiState.source = "history";
+    snapshotNavState();
+    syncSourceNav();
+    renderHistoryCatalog();
+  }
+
+  const favoritesNav = document.getElementById("source-favorites-btn");
+  const personalNav = document.getElementById("source-personal-btn");
+  favoritesNav.addEventListener("click", () => openCollection("favorites"));
+  personalNav.addEventListener("click", () => openCollection("playlists"));
+  document.querySelector(".source-nav").addEventListener("click", () => setView("library"), true);
+
   function syncSourceNav() {
+    els.main.dataset.page = uiState.source;
+    favoritesNav.setAttribute("aria-current", String(uiState.source === "history" && uiState.historyTab === "favorites"));
+    personalNav.setAttribute("aria-current", String(uiState.source === "history" && uiState.historyTab === "playlists"));
     if (els.sourceHomeBtn) {
       els.sourceHomeBtn.setAttribute("aria-current", uiState.source === "home" ? "true" : "false");
     }
@@ -1369,7 +1425,7 @@ function mountStudioUi() {
       els.sourceLocalBtn.setAttribute("aria-current", uiState.source === "local" ? "true" : "false");
     }
     if (els.sourceHistoryBtn) {
-      els.sourceHistoryBtn.setAttribute("aria-current", uiState.source === "history" ? "true" : "false");
+      els.sourceHistoryBtn.setAttribute("aria-current", uiState.source === "history" && uiState.historyTab === "recent" ? "true" : "false");
     }
     if (els.sourceYtBtn) {
       els.sourceYtBtn.setAttribute("aria-current", uiState.source === "youtube" ? "true" : "false");
@@ -1410,36 +1466,17 @@ function mountStudioUi() {
       els.catalogQueueAll.hidden = true;
     }
 
-    const hour = new Date().getHours();
-    const greeting = hour >= 18 || hour < 5 ? "Bonsoir" : "Bonjour";
-    const hero = el("div", "home-hero");
-    const heroCopy = el("div", "home-hero-copy");
-    heroCopy.appendChild(el("h3", "home-hero-title", greeting));
-    heroCopy.appendChild(
-      el(
-        "p",
-        "home-hero-sub",
-        snapshot.connected
-          ? plSnap.loadingLists
-            ? "Chargement automatique de vos playlists…"
-            : "Retrouvez vos playlists et reprenez votre écoute."
-          : "Connectez-vous pour retrouver vos playlists et explorer votre musique."
-      )
-    );
-    hero.appendChild(heroCopy);
-    const exploreBtn = el("button", "btn-header-action home-hero-action", "Explorer");
-    exploreBtn.type = "button";
-    exploreBtn.addEventListener("click", () => {
-      uiState.source = "youtube";
-      syncSourceNav();
-      els.searchInput.focus();
+    const welcome = createWelcome({
+      connected: snapshot.connected, busy: snapshot.busy, loading: plSnap.loadingLists,
+      hasContent: totalItems > 0,
+      connect: () => controller.connect(),
+      explore: () => els.sourceYtBtn.click(),
+      collection: openCollection,
     });
-    hero.appendChild(exploreBtn);
-    els.catalogBody.appendChild(hero);
+    els.catalogBody.appendChild(welcome);
 
     if (activeTrack) {
-      const section = el("section", "home-section");
-      section.appendChild(el("h3", "home-section-title", "Reprendre l’écoute"));
+      const section = el("section", "home-section resume-section");
       const resumeBtn = el("button", "home-resume-card");
       resumeBtn.type = "button";
       const thumb = createThumb(activeTrack.thumbnail, "thumb-home-resume");
@@ -1456,10 +1493,14 @@ function mountStudioUi() {
         meta.appendChild(el("span", "home-resume-sub", activeTrack.channel || activeTrack.artist));
       }
       resumeBtn.appendChild(meta);
-      resumeBtn.appendChild(el("span", "home-resume-cta", uiState.localTrack ? "Écoute" : "Reprendre"));
+      resumeBtn.appendChild(el("span", "home-resume-cta", uiState.localTrack ? "Écoute" : snapshot.connected ? "Relancer" : "Connexion"));
       resumeBtn.addEventListener("click", async () => {
         if (uiState.localTrack && uiState.localTrack.trackRef === activeTrack.trackRef) {
           setView("listening");
+          return;
+        }
+        if (!snapshot.connected) {
+          await controller.connect();
           return;
         }
         const entry = playback.ensureInQueue(activeTrack, { position: "next" });
@@ -1473,61 +1514,7 @@ function mountStudioUi() {
         }
       });
       section.appendChild(resumeBtn);
-      els.catalogBody.appendChild(section);
-    }
-
-    if (favTracks.length > 0) {
-      const favSection = el("section", "home-section");
-      const favHeader = el("div", "home-section-head");
-      favHeader.appendChild(el("h3", "home-section-title", "Vos favoris"));
-      if (favTracks.length > 6) {
-        const moreFavBtn = el("button", "home-section-link", "Voir tout (" + favTracks.length + ")");
-        moreFavBtn.type = "button";
-        moreFavBtn.addEventListener("click", () => {
-          uiState.source = "history";
-          uiState.historyTab = "favorites";
-          syncSourceNav();
-          renderCatalog(controller.getSnapshot());
-        });
-        favHeader.appendChild(moreFavBtn);
-      }
-      favSection.appendChild(favHeader);
-      const favList = el("ul", "catalog-list");
-      favTracks.slice(0, 6).forEach((fav, idx) => {
-        const li = el("li", "track-row");
-        const mainBtn = el("button", "track-main");
-        mainBtn.type = "button";
-        mainBtn.appendChild(el("span", "track-index", formatIndex(idx)));
-        const thumb = createThumb(fav.thumbnail, "thumb-track");
-        if (thumb) mainBtn.appendChild(thumb);
-        const meta = el("span", "track-meta");
-        meta.appendChild(el("span", "track-title", fav.title));
-        const sub = fav.artist || fav.channel || "";
-        if (sub) meta.appendChild(el("span", "track-sub", sub));
-        mainBtn.appendChild(meta);
-        mainBtn.addEventListener("click", async () => {
-          const entry = playback.ensureInQueue(fav, { position: "next" });
-          await playback.selectEntry(fav, {
-            entryId: entry ? entry.entryId : null,
-            originLabel: "Favoris",
-            recordHistory: true,
-          });
-          renderQueue();
-        });
-        li.appendChild(mainBtn);
-        const unfavBtn = el("button", "track-queue-btn", "♥");
-        unfavBtn.type = "button";
-        unfavBtn.title = "Retirer des favoris";
-        unfavBtn.setAttribute("aria-label", "Retirer des favoris : " + fav.title);
-        unfavBtn.addEventListener("click", () => {
-          libraryStore.toggleFavorite(fav);
-          renderCatalog(controller.getSnapshot());
-        });
-        li.appendChild(unfavBtn);
-        favList.appendChild(li);
-      });
-      favSection.appendChild(favList);
-      els.catalogBody.appendChild(favSection);
+      welcome.querySelector(".spotlight-copy").appendChild(section);
     }
 
     if (plSnap.playlists.length > 0) {
@@ -1667,7 +1654,7 @@ function mountStudioUi() {
     if (topArtists.length > 0) {
       const section = el("section", "home-section");
       section.appendChild(el("h3", "home-section-title", "Artistes écoutés"));
-      const grid = el("div", "home-grid");
+      const grid = el("div", "home-grid artist-shelf");
       topArtists.forEach((artist) => {
         const card = el("button", "home-card");
         card.type = "button";
@@ -1688,72 +1675,80 @@ function mountStudioUi() {
       els.catalogBody.appendChild(section);
     }
 
-    if (totalItems === 0 && !plSnap.loadingLists) {
-      els.catalogBody.appendChild(
-        createStateCard(
-          snapshot.connected ? "Aucune playlist chargée" : "Bienvenue dans RMusic",
-          snapshot.connected
-            ? "Utilisez la barre de recherche pour trouver des titres."
-            : "Connectez-vous pour retrouver vos playlists automatiquement.",
-          snapshot.connected ? "Explorer" : "Se connecter",
-          snapshot.connected
-            ? () => {
-                uiState.source = "youtube";
-                syncSourceNav();
-                els.searchInput.focus();
-              }
-            : () => controller.connect()
-        )
-      );
+    if (favTracks.length > 0) {
+      const favSection = el("section", "home-section");
+      const favHeader = el("div", "home-section-head");
+      favHeader.appendChild(el("h3", "home-section-title", "Vos favoris"));
+      if (favTracks.length > 6) {
+        const moreFavBtn = el("button", "home-section-link", "Voir tout (" + favTracks.length + ")");
+        moreFavBtn.type = "button";
+        moreFavBtn.addEventListener("click", () => {
+          uiState.source = "history";
+          uiState.historyTab = "favorites";
+          syncSourceNav();
+          renderCatalog(controller.getSnapshot());
+        });
+        favHeader.appendChild(moreFavBtn);
+      }
+      favSection.appendChild(favHeader);
+      const favList = el("ul", "catalog-list");
+      favTracks.slice(0, 6).forEach((fav, idx) => {
+        const li = el("li", "track-row");
+        const mainBtn = el("button", "track-main");
+        mainBtn.type = "button";
+        mainBtn.appendChild(el("span", "track-index", formatIndex(idx)));
+        const thumb = createThumb(fav.thumbnail, "thumb-track");
+        if (thumb) mainBtn.appendChild(thumb);
+        const meta = el("span", "track-meta");
+        meta.appendChild(el("span", "track-title", fav.title));
+        const sub = fav.artist || fav.channel || "";
+        if (sub) meta.appendChild(el("span", "track-sub", sub));
+        mainBtn.appendChild(meta);
+        mainBtn.addEventListener("click", async () => {
+          const entry = playback.ensureInQueue(fav, { position: "next" });
+          await playback.selectEntry(fav, {
+            entryId: entry ? entry.entryId : null,
+            originLabel: "Favoris",
+            recordHistory: true,
+          });
+          renderQueue();
+        });
+        li.appendChild(mainBtn);
+        const unfavBtn = el("button", "track-queue-btn", "♥");
+        unfavBtn.type = "button";
+        unfavBtn.title = "Retirer des favoris";
+        unfavBtn.setAttribute("aria-label", "Retirer des favoris : " + fav.title);
+        unfavBtn.addEventListener("click", () => {
+          libraryStore.toggleFavorite(fav);
+          renderCatalog(controller.getSnapshot());
+        });
+        li.appendChild(unfavBtn);
+        favList.appendChild(li);
+      });
+      favSection.appendChild(favList);
+      els.catalogBody.appendChild(favSection);
     }
+
+    finishShelves(els.catalogBody);
   }
 
   function renderSettingsCatalog() {
-    clearChildren(els.catalogBody);
-    els.catalogHeading.textContent = "Paramètres";
-    els.catalogCount.textContent = "";
-    els.catalogPanel.setAttribute("aria-busy", "false");
-    if (els.catalogQueueAll) {
-      els.catalogQueueAll.hidden = true;
-    }
-
-    const wrap = el("div", "settings-grid");
-
-    const aCard = el("section", "settings-card");
-    aCard.appendChild(el("h3", "settings-card-title", "Bibliothèque et compte"));
-    const apiText = controller.getSnapshot().connected
-      ? "Autorisation catalogue active pour cette session (jeton en mémoire uniquement)."
-      : "Déconnecté : connectez-vous pour rechercher et parcourir vos playlists.";
-    aCard.appendChild(el("p", "settings-card-desc", apiText));
-    wrap.appendChild(aCard);
-
-    const sCard = el("section", "settings-card");
-    sCard.appendChild(el("h3", "settings-card-title", "Session du site de lecture"));
-    const sessionStateText =
-      uiState.ytmSignedIn === true
-        ? "Session du site détectée comme active."
-        : uiState.ytmSignedIn === false
-          ? "Session du site déconnectée. Cette session est distincte de l’autorisation catalogue."
-          : "État de la session du site en cours de vérification.";
-    sCard.appendChild(el("p", "settings-card-desc", sessionStateText));
-    const sBtn = el(
-      "button",
-      "btn-header-action",
-      uiState.ytmSignedIn === true ? "Ouvrir la session du site" : "Se connecter au site"
-    );
-    sBtn.type = "button";
-    sBtn.addEventListener("click", async () => {
-      try {
-        await client.ytmOpenLogin();
-        els.liveStatus.textContent = "Fenêtre de connexion ouverte.";
-      } catch (_err) {
-        els.liveStatus.textContent = "Impossible d’ouvrir la fenêtre de connexion.";
-      }
+    const snap = controller.getSnapshot();
+    renderSettingsView({
+      els,
+      connected: snap.connected,
+      ytmSignedIn: uiState.ytmSignedIn,
+      onConnect: () => controller.connect(),
+      onDisconnect: () => controller.disconnect(),
+      onOpenYtmLogin: async () => {
+        try {
+          await client.ytmOpenLogin();
+          els.liveStatus.textContent = "Fenêtre de connexion ouverte.";
+        } catch (_err) {
+          els.liveStatus.textContent = "Impossible d’ouvrir la fenêtre de connexion.";
+        }
+      },
     });
-    sCard.appendChild(sBtn);
-    wrap.appendChild(sCard);
-
-    els.catalogBody.appendChild(wrap);
   }
 
   async function refreshLocalLibrary(query = uiState.localQuery) {
@@ -1763,16 +1758,6 @@ function mountStudioUi() {
       renderCatalog(controller.getSnapshot());
     } catch (_err) {
       uiState.localTracks = [];
-      renderCatalog(controller.getSnapshot());
-    }
-  }
-
-  async function refreshLocalHistory() {
-    try {
-      uiState.localHistory = await client.localHistory();
-      renderCatalog(controller.getSnapshot());
-    } catch (_err) {
-      uiState.localHistory = [];
       renderCatalog(controller.getSnapshot());
     }
   }
@@ -1899,25 +1884,6 @@ function mountStudioUi() {
       list.appendChild(li);
     });
     els.catalogBody.appendChild(list);
-  }
-
-  function formatRelativeDate(ts) {
-    if (!Number.isFinite(ts) || ts <= 0) {
-      return "";
-    }
-    const diffMs = Math.max(0, Date.now() - ts);
-    const mins = Math.floor(diffMs / 60_000);
-    if (mins < 1) return "À l’instant";
-    if (mins < 60) return "Il y a " + mins + " min";
-    const hours = Math.floor(mins / 60);
-    if (hours < 24) return "Il y a " + hours + " h";
-    const days = Math.floor(hours / 24);
-    if (days === 1) return "Hier";
-    try {
-      return new Date(ts).toLocaleDateString("fr-FR");
-    } catch (_err) {
-      return "";
-    }
   }
 
   let activeContextMenu = null;
@@ -2130,431 +2096,58 @@ function mountStudioUi() {
     return sel;
   }
 
-  function renderPersonalPlaylistsTab(bar) {
-    const lists = personalPlaylists.list();
-    const activeId = uiState.activePersonalPlaylistId;
-    const activePl = activeId ? personalPlaylists.get(activeId) : null;
-    if (activeId && !activePl) {
-      uiState.activePersonalPlaylistId = null;
-    }
-
-    if (activePl) {
-      els.catalogHeading.textContent = activePl.name;
-      els.catalogCount.textContent = String(activePl.tracks.length);
-
-      const plBar = el("div", "library-tabs-bar");
-      const backBtn = el("button", "home-section-link", "← Mes playlists");
-      backBtn.type = "button";
-      backBtn.addEventListener("click", () => {
-        uiState.activePersonalPlaylistId = null;
-        renderHistoryCatalog();
-      });
-      plBar.appendChild(backBtn);
-      if (activePl.tracks.length > 0) {
-        const playAllBtn = el("button", "btn-header-action", "Tout lire");
-        playAllBtn.type = "button";
-        playAllBtn.addEventListener("click", async () => {
-          const playable = activePl.tracks.filter((t) => t.availability !== "unavailable");
-          if (playable.length === 0) return;
-          let firstEntry = null;
-          playable.forEach((t, i) => {
-            const added = playback.addToEnd(t);
-            if (i === 0) firstEntry = added;
-          });
-          if (firstEntry) {
-            await playback.selectEntry(firstEntry.track, {
-              entryId: firstEntry.entryId,
-              originLabel: activePl.name,
-              recordHistory: true,
-            });
-          }
-          renderQueue();
-        });
-        plBar.appendChild(playAllBtn);
-      }
-      els.catalogBody.appendChild(plBar);
-
-      if (activePl.tracks.length === 0) {
-        els.catalogBody.appendChild(
-          createStateCard(
-            "Playlist vide",
-            "Ajoutez des titres depuis la recherche, l’historique ou vos favoris via le menu « + Playlist ».",
-            null,
-            null
-          )
-        );
-        return;
-      }
-
-      const list = el("ul", "catalog-list");
-      activePl.tracks.forEach((entry, index) => {
-        const li = el("li", "track-row");
-        const mainBtn = el("button", "track-main");
-        mainBtn.type = "button";
-        mainBtn.appendChild(el("span", "track-index", formatIndex(index)));
-        const thumb = createThumb(entry.thumbnail, "thumb-track");
-        if (thumb) mainBtn.appendChild(thumb);
-        const meta = el("span", "track-meta");
-        meta.appendChild(el("span", "track-title", entry.title || "Titre"));
-        const sub = [entry.artist || entry.channel || "Artiste inconnu", entry.album]
-          .filter(Boolean)
-          .join(" · ");
-        meta.appendChild(el("span", "track-sub", sub));
-        mainBtn.appendChild(meta);
-        mainBtn.addEventListener("click", async () => {
-          const qEntry = playback.ensureInQueue(entry, { position: "next" });
-          await playback.selectEntry(entry, {
-            entryId: qEntry ? qEntry.entryId : null,
-            originLabel: activePl.name,
-            recordHistory: true,
-          });
-          renderQueue();
-        });
-        li.appendChild(mainBtn);
-
-        const playNextBtn = el("button", "track-queue-btn", "↳");
-        playNextBtn.type = "button";
-        playNextBtn.title = "Lire ensuite";
-        playNextBtn.setAttribute("aria-label", "Lire ensuite : " + (entry.title || "Titre"));
-        playNextBtn.addEventListener("click", () => {
-          playback.playNext(entry);
-          els.liveStatus.textContent = "Placé ensuite dans la file : " + (entry.title || "Titre") + ".";
-          renderQueue();
-        });
-        li.appendChild(playNextBtn);
-
-        const removeBtn = el("button", "track-queue-btn", "×");
-        removeBtn.type = "button";
-        removeBtn.title = "Retirer de la playlist";
-        removeBtn.setAttribute("aria-label", "Retirer de la playlist : " + (entry.title || "Titre"));
-        removeBtn.addEventListener("click", () => {
-          personalPlaylists.removeTrack(activePl.id, entry);
-          els.liveStatus.textContent = "Retiré de « " + activePl.name + " ».";
-          renderHistoryCatalog();
-        });
-        li.appendChild(removeBtn);
-        list.appendChild(li);
-      });
-      els.catalogBody.appendChild(list);
-      return;
-    }
-
-    const createForm = document.createElement("form");
-    createForm.className = "playlist-create-form";
-    const nameInput = document.createElement("input");
-    nameInput.type = "text";
-    nameInput.className = "playlist-create-input";
-    nameInput.maxLength = 80;
-    nameInput.placeholder = "Nom de la nouvelle playlist…";
-    nameInput.setAttribute("aria-label", "Nom de la nouvelle playlist RMusic");
-    const createBtn = el("button", "btn-header-action", "Créer");
-    createBtn.type = "submit";
-    createForm.appendChild(nameInput);
-    createForm.appendChild(createBtn);
-    createForm.addEventListener("submit", (event) => {
-      event.preventDefault();
-      const created = personalPlaylists.create(nameInput.value);
-      if (created) {
-        els.liveStatus.textContent = "Playlist créée : « " + created.name + " ».";
-        nameInput.value = "";
-        renderHistoryCatalog();
-      } else {
-        els.liveStatus.textContent = "Saisissez un nom de playlist valide.";
-      }
-    });
-    bar.appendChild(createForm);
-
-    if (lists.length === 0) {
-      els.catalogBody.appendChild(
-        createStateCard(
-          "Aucune playlist personnelle",
-          "Créez une playlist ci-dessus pour organiser vos titres dans RMusic.",
-          null,
-          null
-        )
-      );
-      return;
-    }
-
-    const list = el("ul", "catalog-list");
-    lists.forEach((pl, index) => {
-      const li = el("li", "track-row");
-      if (uiState.renamingPersonalPlaylistId === pl.id) {
-        const renameForm = document.createElement("form");
-        renameForm.className = "playlist-create-form";
-        const rInput = document.createElement("input");
-        rInput.type = "text";
-        rInput.className = "playlist-create-input";
-        rInput.maxLength = 80;
-        rInput.value = pl.name;
-        rInput.setAttribute("aria-label", "Nouveau nom pour " + pl.name);
-        const saveBtn = el("button", "btn-header-action", "OK");
-        saveBtn.type = "submit";
-        const cancelBtn = el("button", "track-queue-btn", "×");
-        cancelBtn.type = "button";
-        cancelBtn.setAttribute("aria-label", "Annuler le renommage");
-        cancelBtn.addEventListener("click", () => {
-          uiState.renamingPersonalPlaylistId = null;
-          renderHistoryCatalog();
-        });
-        renameForm.appendChild(rInput);
-        renameForm.appendChild(saveBtn);
-        renameForm.appendChild(cancelBtn);
-        renameForm.addEventListener("submit", (event) => {
-          event.preventDefault();
-          if (personalPlaylists.rename(pl.id, rInput.value)) {
-            uiState.renamingPersonalPlaylistId = null;
-            els.liveStatus.textContent = "Playlist renommée.";
-            renderHistoryCatalog();
-          }
-        });
-        li.appendChild(renameForm);
-        list.appendChild(li);
-        return;
-      }
-
-      const mainBtn = el("button", "track-main");
-      mainBtn.type = "button";
-      mainBtn.appendChild(el("span", "track-index", formatIndex(index)));
-      const meta = el("span", "track-meta");
-      meta.appendChild(el("span", "track-title", pl.name));
-      meta.appendChild(
-        el(
-          "span",
-          "track-sub",
-          pl.tracks.length + (pl.tracks.length <= 1 ? " titre" : " titres")
-        )
-      );
-      mainBtn.appendChild(meta);
-      mainBtn.addEventListener("click", () => {
-        uiState.activePersonalPlaylistId = pl.id;
-        renderHistoryCatalog();
-      });
-      li.appendChild(mainBtn);
-
-      const renameBtn = el("button", "track-queue-btn", "✎");
-      renameBtn.type = "button";
-      renameBtn.title = "Renommer";
-      renameBtn.setAttribute("aria-label", "Renommer : " + pl.name);
-      renameBtn.addEventListener("click", () => {
-        uiState.renamingPersonalPlaylistId = pl.id;
-        renderHistoryCatalog();
-      });
-      li.appendChild(renameBtn);
-
-      const delBtn = el("button", "track-queue-btn", "×");
-      delBtn.type = "button";
-      delBtn.title = "Supprimer";
-      delBtn.setAttribute("aria-label", "Supprimer : " + pl.name);
-      delBtn.addEventListener("click", () => {
-        personalPlaylists.remove(pl.id);
-        els.liveStatus.textContent = "Playlist supprimée : « " + pl.name + " ».";
-        renderHistoryCatalog();
-      });
-      li.appendChild(delBtn);
-      list.appendChild(li);
-    });
-    els.catalogBody.appendChild(list);
-  }
-
   function renderHistoryCatalog() {
-    clearChildren(els.catalogBody);
-    const isFavTab = uiState.historyTab === "favorites";
-    const isPlaylistsTab = uiState.historyTab === "playlists";
-    els.catalogHeading.textContent = isPlaylistsTab
-      ? "Mes playlists"
-      : isFavTab
-        ? "Favoris"
-        : "Historique d’écoute";
-    const recent = libraryStore.getRecent();
-    const favs = libraryStore.getFavorites();
-    const personalLists = personalPlaylists.list();
-    const rawItems = isFavTab ? favs : recent;
-    const filterTerm = uiState.libraryFilter.trim().toLowerCase();
-    const items =
-      !isPlaylistsTab && filterTerm
-        ? rawItems.filter((entry) => {
-            const hay = [entry.title, entry.artist, entry.channel, entry.album]
-              .filter(Boolean)
-              .join(" ")
-              .toLowerCase();
-            return hay.includes(filterTerm);
-          })
-        : rawItems;
-    els.catalogCount.textContent = String(isPlaylistsTab ? personalLists.length : items.length);
-    if (els.catalogQueueAll) {
-      els.catalogQueueAll.hidden = true;
-    }
-
-    const bar = el("div", "library-tabs-bar");
-    const tabs = el("div", "library-tabs");
-    tabs.setAttribute("role", "tablist");
-    tabs.setAttribute("aria-label", "Sections de la bibliothèque");
-
-    const recentTab = el("button", "library-tab", "Historique (" + recent.length + ")");
-    recentTab.type = "button";
-    recentTab.setAttribute("role", "tab");
-    recentTab.setAttribute("aria-selected", !isFavTab && !isPlaylistsTab ? "true" : "false");
-    recentTab.addEventListener("click", () => {
-      uiState.historyTab = "recent";
-      uiState.activePersonalPlaylistId = null;
-      renderHistoryCatalog();
-    });
-    const favTab = el("button", "library-tab", "Favoris (" + favs.length + ")");
-    favTab.type = "button";
-    favTab.setAttribute("role", "tab");
-    favTab.setAttribute("aria-selected", isFavTab ? "true" : "false");
-    favTab.addEventListener("click", () => {
-      uiState.historyTab = "favorites";
-      uiState.activePersonalPlaylistId = null;
-      renderHistoryCatalog();
-    });
-    const plTab = el("button", "library-tab", "Mes playlists (" + personalLists.length + ")");
-    plTab.type = "button";
-    plTab.setAttribute("role", "tab");
-    plTab.setAttribute("aria-selected", isPlaylistsTab ? "true" : "false");
-    plTab.addEventListener("click", () => {
-      uiState.historyTab = "playlists";
-      uiState.activePersonalPlaylistId = null;
-      renderHistoryCatalog();
-    });
-    tabs.appendChild(recentTab);
-    tabs.appendChild(favTab);
-    tabs.appendChild(plTab);
-    bar.appendChild(tabs);
-
-    if (!isFavTab && !isPlaylistsTab && recent.length > 0) {
-      const clearBtn = el("button", "home-section-link", "Vider l’historique");
-      clearBtn.type = "button";
-      clearBtn.addEventListener("click", () => {
-        libraryStore.clearHistory();
-        els.liveStatus.textContent = "Historique d’écoute effacé.";
-        renderHistoryCatalog();
-      });
-      bar.appendChild(clearBtn);
-    }
-    els.catalogBody.appendChild(bar);
-
-    if (isPlaylistsTab) {
-      renderPersonalPlaylistsTab(bar);
-      return;
-    }
-
-    if (rawItems.length > 0) {
-      const filterInput = document.createElement("input");
-      filterInput.type = "search";
-      filterInput.className = "playlist-create-input";
-      filterInput.maxLength = 80;
-      filterInput.value = uiState.libraryFilter;
-      filterInput.placeholder = isFavTab
-        ? "Filtrer les favoris…"
-        : "Filtrer l’historique…";
-      filterInput.setAttribute(
-        "aria-label",
-        isFavTab ? "Filtrer les favoris" : "Filtrer l’historique"
-      );
-      filterInput.addEventListener("input", () => {
-        const cursor = filterInput.selectionStart;
-        uiState.libraryFilter = filterInput.value;
-        renderHistoryCatalog();
-        const nextInput = els.catalogBody.querySelector(".playlist-create-input");
-        if (nextInput) {
-          nextInput.focus();
-          if (typeof cursor === "number") {
-            nextInput.setSelectionRange(cursor, cursor);
-          }
-        }
-      });
-      bar.appendChild(filterInput);
-    }
-
-    if (items.length === 0) {
-      els.catalogBody.appendChild(
-        createStateCard(
-          isFavTab ? "Aucun favori" : "Aucun historique",
-          isFavTab
-            ? "Ajoutez des titres avec le cœur pour les retrouver ici."
-            : "Les titres écoutés au moins 30 secondes dans RMusic apparaîtront ici.",
-          null,
-          null
-        )
-      );
-      return;
-    }
-
-    const list = el("ul", "catalog-list");
-    items.forEach((entry, index) => {
-      const li = el("li", "track-row");
-      const mainBtn = el("button", "track-main");
-      mainBtn.type = "button";
-      mainBtn.appendChild(el("span", "track-index", formatIndex(index)));
-      const thumb = createThumb(entry.thumbnail, "thumb-track");
-      if (thumb) mainBtn.appendChild(thumb);
-      const meta = el("span", "track-meta");
-      meta.appendChild(el("span", "track-title", entry.title || "Titre"));
-      const artistLabel = entry.artist || entry.channel || "Artiste inconnu";
-      const dateLabel = formatRelativeDate(isFavTab ? entry.addedAt : entry.playedAt);
-      const sub = [artistLabel, entry.album, dateLabel].filter(Boolean).join(" · ");
-      meta.appendChild(el("span", "track-sub", sub));
-      mainBtn.appendChild(meta);
-      mainBtn.addEventListener("click", async () => {
+    renderLibraryView({
+      els,
+      state: uiState,
+      libraryStore,
+      personalPlaylists,
+      onSyncNav: syncSourceNav,
+      onNotice: (msg) => {
+        els.liveStatus.textContent = msg;
+      },
+      onPlayTrack: async (entry, originLabel) => {
         const qEntry = playback.ensureInQueue(entry, { position: "next" });
         await playback.selectEntry(entry, {
           entryId: qEntry ? qEntry.entryId : null,
-          originLabel: isFavTab ? "Favoris" : "Historique",
+          originLabel,
           recordHistory: true,
         });
         renderQueue();
-      });
-      li.appendChild(mainBtn);
-
-      if (artistLabel && artistLabel !== "Artiste inconnu") {
-        const artistBtn = el("button", "track-queue-btn", "♪");
-        artistBtn.type = "button";
-        artistBtn.title = "Fiche artiste : " + artistLabel;
-        artistBtn.setAttribute("aria-label", "Voir la fiche artiste : " + artistLabel);
-        artistBtn.addEventListener("click", () => openArtist(artistLabel));
-        li.appendChild(artistBtn);
-      }
-
-      const playNextBtn = el("button", "track-queue-btn", "↳");
-      playNextBtn.type = "button";
-      playNextBtn.title = "Lire ensuite";
-      playNextBtn.setAttribute("aria-label", "Lire ensuite : " + (entry.title || "Titre"));
-      playNextBtn.addEventListener("click", () => {
+      },
+      onPlayAll: async (tracks, originLabel, shuffle) => {
+        const playable = (tracks || []).filter((t) => t && t.availability !== "unavailable");
+        if (playable.length === 0) return;
+        const ordered = shuffle
+          ? [...playable].sort(() => Math.random() - 0.5)
+          : playable;
+        let firstEntry = null;
+        ordered.forEach((t, i) => {
+          const added = playback.addToEnd(t);
+          if (i === 0) firstEntry = added;
+        });
+        if (firstEntry) {
+          await playback.selectEntry(firstEntry.track, {
+            entryId: firstEntry.entryId,
+            originLabel,
+            recordHistory: true,
+          });
+        }
+        renderQueue();
+      },
+      onPlayNext: (entry) => {
         playback.playNext(entry);
         els.liveStatus.textContent = "Placé ensuite dans la file : " + (entry.title || "Titre") + ".";
-        renderQueue();
-      });
-      li.appendChild(playNextBtn);
-
-      const isFav = libraryStore.isFavorite(entry);
-      const favBtn = el("button", "track-queue-btn", isFav ? "♥" : "♡");
-      favBtn.type = "button";
-      favBtn.title = isFav ? "Retirer des favoris" : "Ajouter aux favoris";
-      favBtn.setAttribute("aria-pressed", isFav ? "true" : "false");
-      favBtn.setAttribute(
-        "aria-label",
-        (isFav ? "Retirer des favoris : " : "Ajouter aux favoris : ") + (entry.title || "Titre")
-      );
-      favBtn.addEventListener("click", () => {
-        libraryStore.toggleFavorite(entry);
-        renderHistoryCatalog();
-      });
-      li.appendChild(favBtn);
-      const addPlSel = createAddToPlaylistControl(entry);
-      if (addPlSel) {
-        li.appendChild(addPlSel);
-      }
-      bindTrackContextMenu(li, entry, {
-        originLabel: isFavTab ? "Favoris" : "Historique",
-      });
-      list.appendChild(li);
+      },
+      onOpenArtist: openArtist,
+      onRenderQueue: renderQueue,
+      createAddToPlaylistControl,
+      bindTrackContextMenu,
+      rerender: renderHistoryCatalog,
     });
-    els.catalogBody.appendChild(list);
   }
 
-  async function openArtist(rawName) {
+  async function openArtist(rawName, { skipHistory = false } = {}) {
     const name = typeof rawName === "string" ? rawName.trim() : "";
     if (name.length < 2) {
       return;
@@ -2564,6 +2157,9 @@ function mountStudioUi() {
     uiState.artistLoading = true;
     uiState.artistData = null;
     uiState.artistError = "";
+    if (!skipHistory) {
+      snapshotNavState();
+    }
     syncSourceNav();
     renderArtistCatalog();
     try {
@@ -2589,81 +2185,46 @@ function mountStudioUi() {
   }
 
   function renderArtistCatalog() {
-    clearChildren(els.catalogBody);
-    els.catalogHeading.textContent = "Artiste";
-    els.catalogCount.textContent = "";
-    els.catalogPanel.setAttribute("aria-busy", uiState.artistLoading ? "true" : "false");
-    if (els.catalogQueueAll) {
-      els.catalogQueueAll.hidden = true;
-    }
-    if (uiState.artistLoading) {
-      els.catalogBody.appendChild(
-        createStateCard(
-          "Chargement de la fiche…",
-          "Recherche des informations pour « " + uiState.artistQuery + " ».",
-          null,
-          null
-        )
-      );
-      return;
-    }
-    if (!uiState.artistData) {
-      els.catalogBody.appendChild(
-        createStateCard(
-          uiState.artistQuery || "Artiste",
-          uiState.artistError || "Aucune information disponible.",
-          "Rechercher ses titres",
-          () => {
-            els.searchInput.value = uiState.artistQuery;
-            uiState.source = "youtube";
-            uiState.catalogSource = "search";
-            syncSourceNav();
-            controller.search(uiState.artistQuery, null);
-          }
-        )
-      );
-      return;
-    }
-    const artist = uiState.artistData;
-    const header = el("div", "home-hero");
-    const copy = el("div", "home-hero-copy");
-    if (artist.thumbDataUri) {
-      const img = createThumb(artist.thumbDataUri, "thumb-home-resume");
-      if (img) {
-        header.appendChild(img);
-      }
-    }
-    copy.appendChild(el("h3", "home-hero-title", artist.name));
-    const facts = [
-      artist.genre,
-      artist.style && artist.style !== artist.genre ? artist.style : "",
-      artist.country,
-      artist.formedYear ? "Depuis " + String(artist.formedYear) : "",
-    ]
-      .filter(Boolean)
-      .join(" · ");
-    if (facts) {
-      copy.appendChild(el("p", "home-hero-sub", facts));
-    }
-    header.appendChild(copy);
-    const searchBtn = el("button", "btn-header-action home-hero-action", "Rechercher ses titres");
-    searchBtn.type = "button";
-    searchBtn.addEventListener("click", () => {
-      els.searchInput.value = artist.name;
-      uiState.source = "youtube";
-      uiState.catalogSource = "search";
-      syncSourceNav();
-      controller.search(artist.name, null);
+    renderArtistView({
+      els,
+      artistQuery: uiState.artistQuery,
+      artistLoading: uiState.artistLoading,
+      artistData: uiState.artistData,
+      artistError: uiState.artistError,
+      libraryData: {
+        favorites: libraryStore.getFavorites(),
+        recent: libraryStore.getRecent(),
+        personalPlaylists: personalPlaylists.list(),
+      },
+      onSearchArtist: (name) => {
+        els.searchInput.value = name;
+        uiState.source = "youtube";
+        uiState.catalogSource = "search";
+        snapshotNavState();
+        syncSourceNav();
+        controller.search(name, null);
+      },
+      onPlayTrack: async (entry, originLabel) => {
+        const qEntry = playback.ensureInQueue(entry, { position: "next" });
+        await playback.selectEntry(entry, {
+          entryId: qEntry ? qEntry.entryId : null,
+          originLabel,
+          recordHistory: true,
+        });
+        renderQueue();
+      },
+      onPlayNext: (entry) => {
+        playback.playNext(entry);
+        els.liveStatus.textContent = "Placé ensuite dans la file : " + (entry.title || "Titre") + ".";
+        renderQueue();
+      },
+      onToggleFavorite: (entry) => {
+        libraryStore.toggleFavorite(entry);
+        renderArtistCatalog();
+      },
+      isFavorite: (entry) => libraryStore.isFavorite(entry),
+      bindContextMenu: bindTrackContextMenu,
     });
-    header.appendChild(searchBtn);
-    els.catalogBody.appendChild(header);
-
-    if (artist.biography) {
-      const bioSection = el("section", "home-section");
-      bioSection.appendChild(el("h3", "home-section-title", "Biographie"));
-      bioSection.appendChild(el("p", "state-text", artist.biography));
-      els.catalogBody.appendChild(bioSection);
-    }
   }
 
   function renderCatalog(snapshot) {
@@ -3186,6 +2747,7 @@ function mountStudioUi() {
 
   function renderAll(snapshot) {
     els.liveStatus.textContent = uiState.playlistNotice || snapshot.notice;
+    if (els.liveStatus.textContent === "Connectez-vous pour rechercher ou consulter vos playlists.") els.liveStatus.textContent = "";
     renderAccount(snapshot);
     renderPlayerSlot(snapshot);
     renderPlaylists(snapshot);
@@ -3195,7 +2757,6 @@ function mountStudioUi() {
 
   function toggleQueue() {
     uiState.queueCollapsed = !uiState.queueCollapsed;
-    uiState.userToggledQueue = true;
     syncQueueLayout();
   }
 
@@ -3208,6 +2769,7 @@ function mountStudioUi() {
     uiState.source = "youtube";
     uiState.catalogSource = "search";
     uiState.playlistNotice = "";
+    snapshotNavState();
     syncSourceNav();
     controller.search(els.searchInput.value, null);
   });
@@ -3215,35 +2777,36 @@ function mountStudioUi() {
   if (els.sourceHomeBtn) {
     els.sourceHomeBtn.addEventListener("click", () => {
       uiState.source = "home";
+      snapshotNavState();
       syncSourceNav();
-      refreshLocalHistory();
       renderCatalog(controller.getSnapshot());
     });
   }
   if (els.sourceLocalBtn) {
     els.sourceLocalBtn.addEventListener("click", () => {
       uiState.source = "local";
+      snapshotNavState();
       syncSourceNav();
       refreshLocalLibrary(els.searchInput.value);
     });
   }
   if (els.sourceHistoryBtn) {
-    els.sourceHistoryBtn.addEventListener("click", () => {
-      uiState.source = "history";
-      syncSourceNav();
-      refreshLocalHistory();
-    });
+    els.sourceHistoryBtn.addEventListener("click", () => openCollection("recent"));
   }
   if (els.sourceYtBtn) {
     els.sourceYtBtn.addEventListener("click", () => {
       uiState.source = "youtube";
+      uiState.catalogSource = "search";
+      snapshotNavState();
       syncSourceNav();
       renderCatalog(controller.getSnapshot());
+      els.searchInput.focus();
     });
   }
   if (els.sourceSettingsBtn) {
     els.sourceSettingsBtn.addEventListener("click", async () => {
       uiState.source = "settings";
+      snapshotNavState();
       syncSourceNav();
       try {
         const s = await client.ytmGetSettings();
@@ -3393,6 +2956,7 @@ function mountStudioUi() {
     }
     if ((event.ctrlKey || event.metaKey) && !event.shiftKey && event.key.toLowerCase() === "k") {
       event.preventDefault();
+      setView("library");
       if (els.searchInput) {
         els.searchInput.focus();
         els.searchInput.select();
@@ -3494,7 +3058,6 @@ function mountStudioUi() {
       if (uiState.queueCollapsed) {
         event.preventDefault();
         uiState.queueCollapsed = false;
-        uiState.userToggledQueue = true;
         syncQueueLayout();
         if (els.queuePanel) {
           els.queuePanel.focus();
@@ -3504,12 +3067,6 @@ function mountStudioUi() {
   }
 
   window.addEventListener("resize", () => {
-    const shouldCollapse = window.innerWidth <= COMPACT_BREAKPOINT;
-    if (shouldCollapse && !uiState.queueCollapsed && !uiState.userToggledQueue) {
-      uiState.queueCollapsed = true;
-    } else if (!shouldCollapse && uiState.queueCollapsed && !uiState.userToggledQueue) {
-      uiState.queueCollapsed = false;
-    }
     syncQueueLayout();
   });
 
@@ -3538,7 +3095,6 @@ function mountStudioUi() {
   syncSourceNav();
   renderQueue();
   renderAll(controller.getSnapshot());
-  refreshLocalHistory();
   const syncInitialYtmStatus = () => {
     client.ytmStatus().then((s) => {
       if (s && typeof s.signedIn === "boolean") {

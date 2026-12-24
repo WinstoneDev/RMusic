@@ -116,7 +116,7 @@
   <p class="intro">
     Vérifie localement (sans réseau) les gabarits <strong>800×600</strong> et <strong>1440×900</strong>
     de <code>../studio.html</code> : absence de débordement horizontal, zone lecteur visible et
-    taille minimale <strong>≥ 200×200</strong>, et repli automatique de la file à 800×600.
+    barre de lecture pleine largeur et file repliée au démarrage.
   </p>
 
   <div class="toolbar">
@@ -195,7 +195,7 @@
       const root = doc.documentElement;
       const body = doc.body;
       const win = frame.contentWindow;
-      const slot = doc.getElementById("player-slot");
+      const slot = doc.querySelector(".transport-shell");
       const main = doc.getElementById("studio-main");
       const queue = doc.getElementById("queue-panel");
 
@@ -203,7 +203,7 @@
       const noOverflowX = overflowX <= 1;
 
       const slotRect = slot ? slot.getBoundingClientRect() : null;
-      const slotOk = Boolean(slotRect && slotRect.width >= 200 && slotRect.height >= 200);
+      const slotOk = Boolean(slotRect && slotRect.width >= win.innerWidth - 2 && slotRect.height >= 80);
       const slotVisible = Boolean(
         slotRect &&
         slotRect.top >= 0 &&
@@ -222,7 +222,7 @@
         addCheck(
           listEl,
           slotOk,
-          "Zone lecteur ≥ 200×200 (mesuré : " +
+          "Barre de lecture pleine largeur ≥ 80 px (mesuré : " +
             (slotRect ? Math.round(slotRect.width) + "×" + Math.round(slotRect.height) : "absent") +
             ")"
         ),
@@ -231,7 +231,7 @@
           listEl,
           queueOk,
           expectQueueCollapsed
-            ? "File de séance repliée par défaut sur petit écran"
+            ? "File de séance repliée par défaut"
             : "File de séance affichée par défaut sur bureau"
         )
       ];
@@ -244,7 +244,7 @@
 
     function runAll() {
       const r1 = checkFrame("frame-800", "results-800", "badge-800", true);
-      const r2 = checkFrame("frame-1440", "results-1440", "badge-1440", false);
+      const r2 = checkFrame("frame-1440", "results-1440", "badge-1440", true);
       const summary = document.getElementById("summary");
 
       if (r1 === null || r2 === null) {

@@ -1,5 +1,16 @@
 # Journal des changements
 
+## 0.5.0 — Refonte Studio & architecture modulaire
+- Intégration de la proposition `Studio.patch` et direction artistique sombre obsidienne / corail inspirée de Sonara (`ui/studio.css`, `ui/home.js`).
+- Accueil illustré (bannière compacte en retour avec carte de reprise intégrée, raccourcis bibliothèque, carrousels horizontaux avec flèches conditionnelles et rangée d’artistes circulaire).
+- Navigation directe dans le rail gauche vers **Favoris**, **Mes playlists** et **Historique**, plus boutons **Précédent / Suivant** dans la barre supérieure (`ui/history-nav.js`) conservant la position de défilement et le filtre sans réaffecter `Alt+flèches`.
+- Page playlist personnelle dédiée avec pochette hero, compteur, boutons **Tout lire** / **Aléatoire**, filtre instantané et tri (`Ordre d’ajout`, `Titre A–Z`, `Artiste A–Z`).
+- Fiche artiste enrichie (`ui/artist.js`) : portrait vérifié TheAudioDB vs monogramme, puces de métadonnées (genre, style, pays, année), biographie repliable (`<details>`) et titres correspondants de la bibliothèque personnelle.
+- Vue Paramètres structurée (`ui/settings.js`) : statuts distincts (autorisation catalogue en mémoire vs session du site de lecture), aide-mémoire des raccourcis clavier (`<kbd>`) et rappel de confidentialité.
+- Découpage progressif de `ui/app.js` vers `ui/dom.js`, `ui/history-nav.js`, `ui/home.js`, `ui/library.js`, `ui/artist.js` et `ui/settings.js` (≈ 400 lignes extraites), sans nouvelle dépendance ni assouplissement CSP.
+- Suite de tests UI enrichie (`ui/tests/history-nav.test.js` ajoutée à la CI).
+- Voir [docs/STUDIO.md](docs/STUDIO.md) pour le détail de l’audit et des points restants.
+
 ## 0.4.7 — Accueil enrichi & filtre instantané en bibliothèque
 - Ajout des sections **`Vos playlists RMusic`** et **`Artistes écoutés`** (déduits des favoris et écoutes qualifiées, clic vers la fiche artiste) sur l’Accueil (`ui/app.js`).
 - Menu contextuel (`clic droit` / `Shift+F10`) activé aussi sur les cartes `Récemment écoutés` de l’Accueil.
