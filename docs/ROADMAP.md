@@ -1,6 +1,6 @@
 # Feuille de route RMusic
 
-Source de vérité produit et exécution, mise à jour après l’audit de `0.3.0.0` (`1cda7aa`).
+Source de vérité produit et exécution, mise à jour après le commit `58a5336` sur `rmusic-0.5.0-studio` (cahier des charges `RMusic-Gemini.zip`).
 
 ## Règle de validation
 Un jalon ou une version ne peut être déclaré terminé que si **toutes** ses fonctionnalités sont accessibles depuis l’interface utilisateur, raccordées au backend, testées dans leur parcours réel et conformes aux critères d’acceptation. Un module inutilisé, une fonction isolée ou une interface sans comportement opérationnel ne compte pas comme livré.
@@ -11,7 +11,17 @@ RMusic est une application musicale desktop centrée sur la découverte, la bibl
 > [!NOTE]
 > Le chemin de lecture actuel en production (`src-tauri/src/commands.rs` → `src-tauri/src/ytm_session.rs`) utilise encore la WebView `ytm-player` masquée héritée de `D19`. Tant qu’un mécanisme de lecture autorisé et conforme n’est pas validé et branché, la distribution publique reste bloquée.
 
-## Bilan honnête de `0.3.0.0` (`1cda7aa`)
+## État honnête après `58a5336`
+| Lot | Statut | Vérifié | Reste à faire / bloqué |
+| --- | --- | --- | --- |
+| Transversal (D21 / conformité) | Partiel | `youtube.readonly` strict par défaut, `/videos/rate` bloqué sur le transport GET, D21 documentée | Remplacer `ytm_session` masqué avant diffusion publique |
+| `0.5.1` Crédits & `- Topic` | Raccordé | Tests JS `artist_credits.test.js` OK, affiché sur toutes les vues + boutons `feat.` cliquables | Lancer `cargo test` (MSVC requis), recette compte réel |
+| `0.5.2` Note YouTube | Lecture seule | `track_rating` IPC + `#transport-yt-like` (`can_write: false`) + test client OK | Écriture `videos.rate` soumise à accord explicite `youtube.force-ssl` (D21) |
+| `0.5.3` / `0.6.0` Accueil YouTube | Raccordé | `liked_videos`, `subscriptions`, `music_trends` auto-chargés avec purge & erreurs par rayon | Recette sur compte réel, pagination « Voir tout » sur chaque rayon |
+| `0.6.1` / `0.6.2` Artistes & albums | Partiel | Fiche artiste TheAudioDB raccordée (`ui/artist.js`) | Page album dédiée, MusicBrainz / Cover Art Archive |
+| `0.7.0` Paroles LRC / TTML | Raccordé (import local) | `lyrics_parser.test.js` OK, import `.lrc`/`.ttml`/`.xml`/`.txt` câblé dans `#listening-lyrics-panel` | Test visuel sur lecture réelle, retour au direct après défilement manuel |
+| `0.8.0` Préférences indépendantes | Raccordé (saisie) | `recommendations.test.js` OK, carte préférences + reset dans `ui/settings.js` | Rayon de recommandations sur un catalogue indépendant autorisé |
+| `1.0.0` Livraison | Non démarré | CI JS (11 suites) + `cargo clippy` + `cargo fmt` OK | `cargo test` MSVC, vérification OAuth Google, packaging signé Windows |
 | Acquis réel | Non livré / partiel |
 | --- | --- |
 | Démarrage sur `Accueil`, retrait de la musique locale de la navigation principale | Enchaînement automatique de la file RMusic (`ended`) absent |

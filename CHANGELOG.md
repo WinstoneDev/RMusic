@@ -1,5 +1,14 @@
 # Journal des changements
 
+## 0.5.1–0.8.0 (lot en cours, `58a5336`) — Crédits artistiques, D21, rayons YouTube en lecture seule, paroles LRC/TTML & préférences indépendantes
+- **Conformité Google (D21)** : documentation de la portée optionnelle `youtube.force-ssl` (`AuthScopeProfile::OptInLikesWrite`) dans [docs/DECISIONS.md](docs/DECISIONS.md). La production reste strictement en lecture seule (`youtube.readonly`, D14) ; `/youtube/v3/videos/rate` est explicitement refusé sur le transport HTTPS par défaut.
+- **0.5.1 (Crédits artistiques & `- Topic`)** : modules `src-tauri/src/artist_credits.rs` et `ui/artist_credits.js` raccordés dans `ui/artist.js`, `ui/library.js` et `ui/app.js` (aperçus « À suivre », lecteur, accueil, résultats, playlists et boutons individuels cliquables pour les collaborations `feat.`). Le champ officiel `channel` reste intact sur l’objet morceau.
+- **0.5.2 (Note YouTube en lecture seule)** : `src-tauri/src/youtube_ratings.rs`, endpoint `GET /youtube/v3/videos/getRating`, commande IPC `track_rating` (`can_write: false`) et bouton `#transport-yt-like` dans le mini-lecteur (`aria-pressed`, garde contre les réponses tardives par `trackRef`).
+- **0.5.3 / 0.6.0 (Rayons d’accueil YouTube automatiques)** : `src-tauri/src/youtube_library.rs`, endpoints `GET /youtube/v3/videos` (`myRating=like`, `chart=mostPopular&videoCategoryId=10`) et `GET /youtube/v3/subscriptions` (`mine=true`), commandes IPC `liked_videos`, `subscriptions`, `music_trends` et chargement automatique parallèle dès la connexion avec erreurs et `Réessayer` indépendants par rayon. Purge complète à la déconnexion.
+- **0.7.0 (Paroles immersives)** : `ui/lyrics_parser.js` (texte simple, LRC, Enhanced LRC, TTML mots/duos), rendu étendu dans `ui/app.js` (`data-voice`, `span.lyric-word`) et bouton d’import local (`#lyrics-import-btn` / `#lyrics-file-input`, limite 256 Ko, aucun réseau).
+- **0.8.0 (Préférences indépendantes RMusic)** : `ui/recommendations.js` et carte « Préférences de découverte (indépendantes de YouTube) » dans `ui/settings.js` (persistance locale `rmusic.independent_prefs.v1`, bouton de réinitialisation complète, aucune donnée YouTube dans le calcul).
+- **Tests & CI** : 11 suites UI Node exécutées dans `.github/workflows/ci.yml` (`artist_credits.test.js`, `recommendations.test.js`, `lyrics_parser.test.js`, `client-youtube.test.js` ajoutés). `cargo clippy --all-targets -- -D warnings` et `cargo fmt --check` passent ; `cargo test` reste à exécuter dans un shell disposant de MSVC (`link.exe`).
+
 ## 0.5.0 — Refonte Studio & architecture modulaire
 - Intégration de la proposition `Studio.patch` et direction artistique sombre obsidienne / corail inspirée de Sonara (`ui/studio.css`, `ui/home.js`).
 - Accueil illustré (bannière compacte en retour avec carte de reprise intégrée, raccourcis bibliothèque, carrousels horizontaux avec flèches conditionnelles et rangée d’artistes circulaire).
