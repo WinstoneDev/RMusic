@@ -334,6 +334,9 @@ impl StudioState {
         if token.is_expired(Instant::now()) {
             return Err(ApiError::SignedOut);
         }
+        if let Some(refresh) = token.refresh_token() {
+            let _ = crate::platform::save_refresh_token(refresh);
+        }
         let generation = data.session.set_token(token);
         let data = Arc::downgrade(&self.data);
         tauri::async_runtime::spawn(async move {
@@ -352,6 +355,7 @@ impl StudioState {
     }
 
     pub fn disconnect(&self) -> Result<StatusResponse, &'static str> {
+        let _ = crate::platform::delete_refresh_token();
         self.lock().map_err(ApiError::as_code)?.clear();
         Ok(StatusResponse {
             status: "disconnected",
@@ -601,13 +605,18 @@ impl StudioState {
     ) -> Result<VideoRatingDto, &'static str> {
         validate_optional_ref(Some(&input.track_ref))?;
         let track_ref = input.track_ref;
+        let can_write = self
+            .lock()
+            .map_err(ApiError::as_code)?
+            .session
+            .can_write_ratings(now);
         let rating = self.catalog(generation, now, |client, session, now| {
             client.track_rating(session, transport, &track_ref, now)
         })?;
         Ok(VideoRatingDto {
             track_ref,
             rating,
-            can_write: false,
+            can_write,
         })
     }
 
@@ -776,6 +785,62 @@ pub async fn connect(
     state
         .finish_login(&attempt, result)
         .map_err(ApiError::as_code)
+}
+
+#[tauri::command]
+pub async fn restore_session(
+    webview: tauri::Webview,
+    request: tauri::ipc::Request<'_>,
+    state: tauri::State<'_, StudioState>,
+) -> Result<StatusResponse, &'static str> {
+    validate_tauri_caller(&webview, &request)?;
+    let _input: EmptyInput = parse_request_body(&request)?;
+    let state = state.inner().clone();
+    let Some(mut refresh_token) = crate::platform::load_refresh_token() else {
+        return Ok(StatusResponse {
+            status: "disconnected",
+        });
+    };
+    let Some(credentials) = crate::oauth::DesktopCredentials::load() else {
+        crate::auth::clear_string(&mut refresh_token);
+        return Ok(StatusResponse {
+            status: "disconnected",
+        });
+    };
+    let attempt = match state.begin_login() {
+        Ok(a) => a,
+        Err(_) => {
+            crate::auth::clear_string(&mut refresh_token);
+            return Ok(StatusResponse {
+                status: "disconnected",
+            });
+        }
+    };
+    let result = tauri::async_runtime::spawn_blocking(move || {
+        let out = crate::oauth::refresh(credentials, &refresh_token);
+        crate::auth::clear_string(&mut refresh_token);
+        out
+    })
+    .await
+    .map_err(|_| ApiError::Internal.as_code())?;
+    match result {
+        Ok(token) => state
+            .finish_login(&attempt, Ok(token))
+            .map_err(ApiError::as_code),
+        Err(AuthError::InvalidScope | AuthError::InvalidResponse | AuthError::AccessDenied) => {
+            let _ = crate::platform::delete_refresh_token();
+            let _ = state.finish_login(&attempt, Err(AuthError::SignedOut));
+            Ok(StatusResponse {
+                status: "disconnected",
+            })
+        }
+        Err(_) => {
+            let _ = state.finish_login(&attempt, Err(AuthError::SignedOut));
+            Ok(StatusResponse {
+                status: "disconnected",
+            })
+        }
+    }
 }
 
 #[tauri::command]
@@ -1127,6 +1192,80 @@ pub async fn music_trends(
             items,
             next: page.next,
         })
+    })
+    .await
+    .map_err(|_| ApiError::Internal.as_code())?
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct SetTrackRatingInput {
+    pub track_ref: String,
+    pub rating: String,
+}
+
+#[tauri::command]
+pub async fn set_track_rating(
+    webview: tauri::Webview,
+    request: tauri::ipc::Request<'_>,
+    state: tauri::State<'_, StudioState>,
+) -> Result<VideoRatingDto, &'static str> {
+    validate_tauri_caller(&webview, &request)?;
+    let input: SetTrackRatingInput = parse_request_body(&request)?;
+    validate_ref(&input.track_ref)?;
+    let (action, next_rating) = match input.rating.as_str() {
+        "like" => (
+            crate::youtube_ratings::RatingAction::Like,
+            crate::youtube_ratings::VideoRating::Like,
+        ),
+        "none" => (
+            crate::youtube_ratings::RatingAction::None,
+            crate::youtube_ratings::VideoRating::None,
+        ),
+        _ => return Err(ApiError::Invalid.as_code()),
+    };
+    let state = state.inner().clone();
+    let now = Instant::now();
+    let (generation, bearer, url) = {
+        let mut data = state.lock().map_err(ApiError::as_code)?;
+        let generation = data.generation(now).map_err(ApiError::as_code)?;
+        if !data.session.can_write_ratings(now) {
+            return Err("scope_required");
+        }
+        let video_id = data
+            .client
+            .resolve_track_id(generation, &input.track_ref)
+            .map_err(ApiError::as_code)?
+            .to_owned();
+        let bearer = data
+            .session
+            .active_token(now)
+            .map_err(|_| ApiError::SignedOut.as_code())?
+            .bearer_header_value(now)
+            .map_err(|_| ApiError::SignedOut.as_code())?;
+        let url = crate::youtube_ratings::build_rate_video_url(&video_id, action)
+            .ok_or_else(|| ApiError::Invalid.as_code())?;
+        (generation, bearer, url)
+    };
+    let track_ref = input.track_ref;
+    tauri::async_runtime::spawn_blocking(move || {
+        let transport = YoutubeHttpsTransport::new().map_err(ApiError::as_code)?;
+        let response = transport
+            .post_rate(&url, &bearer)
+            .map_err(ApiError::as_code)?;
+        if !state.is_generation_current(generation, Instant::now()) {
+            return Err(ApiError::SignedOut.as_code());
+        }
+        match response.status {
+            200 | 204 => Ok(VideoRatingDto {
+                track_ref,
+                rating: next_rating,
+                can_write: true,
+            }),
+            401 => Err(ApiError::SignedOut.as_code()),
+            403 | 429 => Err(ApiError::Quota.as_code()),
+            _ => Err(ApiError::Unavailable.as_code()),
+        }
     })
     .await
     .map_err(|_| ApiError::Internal.as_code())?

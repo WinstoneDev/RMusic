@@ -42,6 +42,23 @@ impl YoutubeHttpsTransport {
             .map_err(|_| ApiError::Internal)
     }
 
+    pub fn post_rate(&self, url: &Url, bearer_header: &str) -> Result<HttpResponse, ApiError> {
+        self.execute(self.rate_request(url, bearer_header)?)
+    }
+
+    fn rate_request(&self, url: &Url, bearer_header: &str) -> Result<Request, ApiError> {
+        validate_rate_destination(url)?;
+        let mut authorization =
+            HeaderValue::from_str(bearer_header).map_err(|_| ApiError::Invalid)?;
+        authorization.set_sensitive(true);
+        self.client
+            .post(url.clone())
+            .header(AUTHORIZATION, authorization)
+            .timeout(REQUEST_TIMEOUT)
+            .build()
+            .map_err(|_| ApiError::Internal)
+    }
+
     fn execute(&self, request: Request) -> Result<HttpResponse, ApiError> {
         let response = self
             .client
@@ -199,6 +216,33 @@ fn sniff_image_mime(bytes: &[u8]) -> Option<&'static str> {
     }
 }
 
+fn validate_rate_destination(url: &Url) -> Result<(), ApiError> {
+    if url.scheme() != "https"
+        || url.host_str() != Some("www.googleapis.com")
+        || url.port_or_known_default() != Some(443)
+        || !url.username().is_empty()
+        || url.password().is_some()
+        || url.fragment().is_some()
+        || url.path() != "/youtube/v3/videos/rate"
+    {
+        return Err(ApiError::Invalid);
+    }
+    let mut has_valid_id = false;
+    let mut has_valid_rating = false;
+    for (k, v) in url.query_pairs() {
+        match k.as_ref() {
+            "id" if crate::youtube_ratings::is_valid_video_id(&v) => has_valid_id = true,
+            "rating" if matches!(v.as_ref(), "like" | "none") => has_valid_rating = true,
+            _ => return Err(ApiError::Invalid),
+        }
+    }
+    if has_valid_id && has_valid_rating {
+        Ok(())
+    } else {
+        Err(ApiError::Invalid)
+    }
+}
+
 fn validate_destination(url: &Url) -> Result<(), ApiError> {
     if url.scheme() != "https"
         || url.host_str() != Some("www.googleapis.com")
@@ -230,6 +274,32 @@ mod tests {
         thread,
         time::Instant,
     };
+
+    #[test]
+    fn rate_destination_allows_only_like_and_none() {
+        let ok_like = Url::parse(
+            "https://www.googleapis.com/youtube/v3/videos/rate?id=dQw4w9WgXcQ&rating=like",
+        )
+        .unwrap();
+        let ok_none = Url::parse(
+            "https://www.googleapis.com/youtube/v3/videos/rate?id=dQw4w9WgXcQ&rating=none",
+        )
+        .unwrap();
+        let bad_dislike = Url::parse(
+            "https://www.googleapis.com/youtube/v3/videos/rate?id=dQw4w9WgXcQ&rating=dislike",
+        )
+        .unwrap();
+        let bad_path =
+            Url::parse("https://www.googleapis.com/youtube/v3/search?id=dQw4w9WgXcQ&rating=like")
+                .unwrap();
+        assert!(validate_rate_destination(&ok_like).is_ok());
+        assert!(validate_rate_destination(&ok_none).is_ok());
+        assert_eq!(
+            validate_rate_destination(&bad_dislike),
+            Err(ApiError::Invalid)
+        );
+        assert_eq!(validate_rate_destination(&bad_path), Err(ApiError::Invalid));
+    }
 
     #[test]
     fn request_keeps_bearer_in_sensitive_header() {

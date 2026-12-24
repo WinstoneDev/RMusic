@@ -154,6 +154,20 @@ export function createStudioController(client, onChange = () => {}) {
     }
   }
 
+  function markConnected() {
+    if (state.connected) {
+      return;
+    }
+    sessionEpoch += 1;
+    state.connected = true;
+    state.connecting = false;
+    state.busy = false;
+    state.errorCode = null;
+    state.errorMessage = null;
+    state.notice = "Session restaurée.";
+    emit();
+  }
+
   async function disconnect() {
     // Purge locale immédiate pour éviter tout affichage ou sélection périmée.
     purgeLocalSession("Déconnecté. Résultats, playlists et lecteur purgés.");
@@ -297,6 +311,7 @@ export function createStudioController(client, onChange = () => {}) {
   return Object.freeze({
     getSnapshot,
     connect,
+    markConnected,
     disconnect,
     search,
     selectTrack,
@@ -351,6 +366,7 @@ function mountStudioUi() {
     ytSubscriptions: { items: [], next: null, loading: false, error: "", loaded: false },
     ytTrends: { items: [], next: null, loading: false, error: "", loaded: false },
     activeRating: { trackRef: null, rating: "unknown", canWrite: false },
+    ratingInFlight: false,
   };
 
   const els = {
@@ -3255,6 +3271,35 @@ function mountStudioUi() {
   if (els.importFolderBtn) {
     els.importFolderBtn.addEventListener("click", () => handleImport("folder"));
   }
+  if (els.transportYtLike) {
+    els.transportYtLike.addEventListener("click", async () => {
+      const { trackRef, rating, canWrite } = uiState.activeRating;
+      if (!trackRef || !canWrite || uiState.ratingInFlight) return;
+      const prevRating = rating;
+      const nextRating = rating === "like" ? "none" : "like";
+      uiState.ratingInFlight = true;
+      uiState.activeRating = { trackRef, rating: nextRating, canWrite };
+      syncRatingHeart();
+      try {
+        const res = await client.setTrackRating(trackRef, nextRating);
+        if (uiState.activeRating.trackRef !== trackRef) return;
+        uiState.activeRating = res;
+        els.liveStatus.textContent =
+          res.rating === "like"
+            ? "Titre ajouté à vos likes YouTube."
+            : "Like YouTube retiré.";
+      } catch (err) {
+        if (uiState.activeRating.trackRef !== trackRef) return;
+        uiState.activeRating = { trackRef, rating: prevRating, canWrite };
+        els.liveStatus.textContent =
+          "Impossible de mettre à jour le like YouTube : " + errorMessageFor(err);
+      } finally {
+        uiState.ratingInFlight = false;
+        syncRatingHeart();
+      }
+    });
+  }
+
   if (els.openOfficialBtn) {
     els.openOfficialBtn.addEventListener("click", async () => {
       if (!uiState.failedTrackRef) return;
@@ -3604,6 +3649,18 @@ function mountStudioUi() {
   };
   setTimeout(syncInitialYtmStatus, 1800);
   setTimeout(syncInitialYtmStatus, 5000);
+
+  if (typeof client.restoreSession === "function") {
+    client
+      .restoreSession()
+      .then((res) => {
+        if (res && res.status === "connected" && !controller.getSnapshot().connected) {
+          controller.markConnected();
+          ensureYoutubeHomeShelves();
+        }
+      })
+      .catch(() => {});
+  }
   client.playerState().then(applyPlaybackState).catch(() => {});
 }
 

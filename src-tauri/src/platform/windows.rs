@@ -30,6 +30,8 @@ use windows::{
 };
 
 #[cfg(target_os = "windows")]
+pub(crate) mod cred_store;
+#[cfg(target_os = "windows")]
 pub(crate) mod media_controls;
 #[cfg(target_os = "windows")]
 pub(crate) mod player;

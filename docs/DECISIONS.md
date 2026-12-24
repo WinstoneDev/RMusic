@@ -252,12 +252,22 @@ L’ouverture dans une WebView, un secret intégré au binaire et le renouvellem
 <a id="d21"></a>
 ## D21 · Portée optionnelle `youtube.force-ssl` pour les likes (`videos.rate`)
 
-Conformément à la revue Google (`02-GOOGLE.md`), la portée par défaut de RMusic reste strictement **`https://www.googleapis.com/auth/youtube.readonly`** ([D14](#d14)).
+> **Mise à jour (24 décembre 2026 — accord explicite du responsable)** : le responsable autorise l’activation du profil `OptInLikesWrite` (`youtube.force-ssl`) pour permettre l’écriture des likes YouTube (`videos.rate`), **strictement limitée à `like` et `none`** (jamais `dislike` ni aucune autre écriture). La portée par défaut reste `youtube.readonly` tant qu’une nouvelle autorisation explicite n’est pas accordée.
 
-- **Profil optionnel isolé** : `src-tauri/src/auth.rs` définit `AuthScopeProfile::OptInLikesWrite` (`youtube.force-ssl`) uniquement comme profil non activé par défaut. Aucune requête de production ne demande cette portée sans consentement explicite spécifique de l’utilisateur et validation du projet Google Cloud.
-- **Usage strictement borné** : si ce profil est un jour activé, `src-tauri/src/youtube_ratings.rs` n’expose que `videos.getRating` et `videos.rate` limité à `like` ou `none` (jamais `dislike`). Aucune méthode d’écriture générique n’est exposée au JS.
-- **Refus et retour arrière** : un refus ou une annulation conserve l’accès en lecture seule (`youtube.readonly`). Un like YouTube n’est jamais remplacé silencieusement par un favori local RMusic.
-- **Jetons** : exclusivement en mémoire Rust, détruits à expiration, déconnexion, changement de compte ou fermeture.
+- **Profil optionnel isolé** : `src-tauri/src/auth.rs` définit `AuthScopeProfile::OptInLikesWrite` (`youtube.force-ssl`) et `AccessToken::can_write_ratings()`.
+- **Usage strictement borné** : `src-tauri/src/https.rs` (`validate_rate_destination`) et `src-tauri/src/youtube_ratings.rs` n’exposent que `POST /youtube/v3/videos/rate` limité à `like` ou `none` (jamais `dislike`). Aucune méthode d’écriture générique n’est exposée au JS.
+- **Refus et retour arrière** : un refus ou une annulation conserve l’accès en lecture seule (`youtube.readonly`, `set_track_rating` retourne `scope_required`). Un like YouTube n’est jamais remplacé silencieusement par un favori local RMusic.
+- **Jetons** : exclusivement en mémoire Rust (et jeton de renouvellement chiffré nativement par Windows Credential Manager selon [D23](#d23)), détruits à la déconnexion explicite ou révocation.
+
+<a id="d23"></a>
+## D23 · Session OAuth persistante via le coffre natif OS *(amende D14)*
+
+> **Décision explicite du responsable (24 décembre 2026)** : l’utilisateur reste connecté entre deux ouvertures/fermetures de RMusic tant qu’il ne clique pas explicitement sur **Se déconnecter** (ou que Google ne révoque pas l’autorisation).
+
+- **Stockage OS uniquement** : sous Windows, seul le `refresh_token` opaque est enregistré dans **Windows Credential Manager** (`src-tauri/src/platform/windows/cred_store.rs`, cible `RMusic/google_oauth_refresh_v1`), chiffré par l’OS. Aucun fichier texte/JSON sur disque, aucun `localStorage`, aucun journal, aucune exposition IPC ni WebView.
+- **Reprise silencieuse** : au démarrage, `commands::restore_session` recharge le jeton de renouvellement côté Rust et obtient un nouveau jeton d’accès en mémoire via `oauth::refresh`.
+- **Déconnexion explicite et révocation** : `commands::disconnect()` supprime immédiatement l’entrée Windows Credential Manager et purge l’état mémoire. En cas d’erreur `InvalidScope` / `InvalidResponse` / `AccessDenied` au renouvellement, l’entrée est également supprimée.
+- **Fermeture normale de la fenêtre** : `shutdown()` purge la mémoire du processus mais conserve le jeton de renouvellement OS pour la prochaine ouverture.
 
 <a id="d22"></a>
 ## D22 · Sortie de la WebView `ytm_session` masquée avant diffusion publique

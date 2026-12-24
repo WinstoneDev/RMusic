@@ -212,6 +212,14 @@ export function createStudioClient(options = {}) {
       return sanitizeStatus(response, "connected");
     },
 
+    async restoreSession() {
+      const response = await call("restore_session", {});
+      if (!response || typeof response !== "object") {
+        return { status: "disconnected" };
+      }
+      return { status: response.status === "connected" ? "connected" : "disconnected" };
+    },
+
     async disconnect() {
       const response = await call("disconnect", {});
       return sanitizeStatus(response, "disconnected");
@@ -325,6 +333,22 @@ export function createStudioClient(options = {}) {
       return Object.freeze({
         trackRef,
         rating,
+        canWrite: Boolean(raw.canWrite),
+      });
+    },
+
+    async setTrackRating(trackRef, rating) {
+      if (!isValidRef(trackRef) || (rating !== "like" && rating !== "none")) {
+        throw makeClientError("invalid");
+      }
+      const raw = await call("set_track_rating", { trackRef, rating });
+      if (!raw || typeof raw !== "object" || raw.trackRef !== trackRef) {
+        throw makeClientError("invalid");
+      }
+      const allowed = ["like", "none", "unknown"];
+      return Object.freeze({
+        trackRef,
+        rating: allowed.includes(raw.rating) ? raw.rating : "unknown",
         canWrite: Boolean(raw.canWrite),
       });
     },

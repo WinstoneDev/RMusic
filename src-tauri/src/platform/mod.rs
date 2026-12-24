@@ -50,6 +50,26 @@ impl WindowsMediaControls {
 }
 
 #[cfg(target_os = "windows")]
+pub(crate) use windows::cred_store::{
+    delete_refresh_token, load_refresh_token, save_refresh_token,
+};
+
+#[cfg(not(target_os = "windows"))]
+pub(crate) fn save_refresh_token(_token: &str) -> Result<(), ()> {
+    Err(())
+}
+
+#[cfg(not(target_os = "windows"))]
+pub(crate) fn load_refresh_token() -> Option<String> {
+    None
+}
+
+#[cfg(not(target_os = "windows"))]
+pub(crate) fn delete_refresh_token() -> Result<(), ()> {
+    Ok(())
+}
+
+#[cfg(target_os = "windows")]
 pub(crate) use windows::open_system_browser;
 
 #[cfg(not(target_os = "windows"))]

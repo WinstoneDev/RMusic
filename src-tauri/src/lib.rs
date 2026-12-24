@@ -38,6 +38,7 @@ pub fn run() {
         .manage(metadata::TheAudioDbClient::new())
         .invoke_handler(tauri::generate_handler![
             commands::connect,
+            commands::restore_session,
             commands::disconnect,
             commands::search,
             commands::playlists,
@@ -46,6 +47,7 @@ pub fn run() {
             commands::subscriptions,
             commands::music_trends,
             commands::track_rating,
+            commands::set_track_rating,
             commands::select,
             commands::open_official_link,
             commands::resize_player,

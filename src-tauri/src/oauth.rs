@@ -85,6 +85,20 @@ impl DesktopCredentials {
         }
         form.finish()
     }
+    fn refresh_form(&self, refresh_token: &str) -> String {
+        let mut form = url::form_urlencoded::Serializer::new(String::new());
+        form.append_pair("grant_type", "refresh_token")
+            .append_pair("client_id", &self.client_id)
+            .append_pair("refresh_token", refresh_token);
+        if let Some(secret) = self
+            .client_secret
+            .as_deref()
+            .filter(|value| !value.is_empty())
+        {
+            form.append_pair("client_secret", secret);
+        }
+        form.finish()
+    }
 }
 
 impl Drop for DesktopCredentials {
@@ -102,7 +116,7 @@ pub(crate) fn authorize(
     let callback = LoopbackCallback::bind_with_cancel(cancel.clone())?;
     let redirect_uri = callback.redirect_uri().to_owned();
     let pkce = PkceChallenge::generate()?;
-    let auth = AuthorizationRequest::build(
+    let auth = AuthorizationRequest::build_persistent(
         &credentials.client_id,
         &redirect_uri,
         &pkce,
@@ -118,7 +132,15 @@ pub(crate) fn authorize(
     if cancel.load(Ordering::Acquire) {
         return Err(AuthError::Canceled);
     }
-    exchange(form)
+    exchange(form, true)
+}
+
+pub(crate) fn refresh(
+    credentials: DesktopCredentials,
+    refresh_token: &str,
+) -> Result<AccessToken, AuthError> {
+    let form = credentials.refresh_form(refresh_token);
+    exchange(form, true)
 }
 
 fn build_token_request(
@@ -137,7 +159,7 @@ fn build_token_request(
         .map_err(|_| AuthError::Io)
 }
 
-fn exchange(form: String) -> Result<AccessToken, AuthError> {
+fn exchange(form: String, persistent: bool) -> Result<AccessToken, AuthError> {
     let client = client_builder().build().map_err(|_| AuthError::Io)?;
     let request = build_token_request(&client, form)?;
     let now = Instant::now();
@@ -150,7 +172,13 @@ fn exchange(form: String) -> Result<AccessToken, AuthError> {
     let token = match result {
         Ok(_) if body.len() as u64 <= MAX_TOKEN_RESPONSE => std::str::from_utf8(&body)
             .map_err(|_| AuthError::InvalidResponse)
-            .and_then(|value| AccessToken::from_token_response(value, now)),
+            .and_then(|value| {
+                if persistent {
+                    AccessToken::from_token_response_persistent(value, now)
+                } else {
+                    AccessToken::from_token_response(value, now)
+                }
+            }),
         Ok(_) => Err(AuthError::InvalidResponse),
         Err(_) => Err(AuthError::Io),
     };
@@ -196,6 +224,29 @@ mod tests {
         let form = credentials.token_form("code", redirect, &pkce);
         assert!(url::form_urlencoded::parse(form.as_bytes())
             .any(|(key, value)| key == "client_secret" && value == "fixture-secret"));
+    }
+
+    #[test]
+    fn refresh_form_and_persistent_token_capture_refresh_token() {
+        let credentials = DesktopCredentials {
+            client_id: "fixture".to_owned(),
+            client_secret: Some("sec".to_owned()),
+        };
+        let form = credentials.refresh_form("rtok_123");
+        let pairs: Vec<_> = url::form_urlencoded::parse(form.as_bytes()).collect();
+        assert!(pairs.contains(&("grant_type".into(), "refresh_token".into())));
+        assert!(pairs.contains(&("refresh_token".into(), "rtok_123".into())));
+        assert!(pairs.contains(&("client_secret".into(), "sec".into())));
+
+        let body = format!(
+            r#"{{"access_token":"atok","token_type":"Bearer","expires_in":3600,"scope":"{}","refresh_token":"rtok_123"}}"#,
+            crate::auth::YOUTUBE_FORCE_SSL_SCOPE
+        );
+        let tok = AccessToken::from_token_response_persistent(&body, Instant::now()).unwrap();
+        assert!(tok.can_write_ratings());
+        assert_eq!(tok.refresh_token(), Some("rtok_123"));
+        assert!(!format!("{tok:?}").contains("rtok_123"));
+        assert!(!format!("{tok:?}").contains("atok"));
     }
 
     #[test]

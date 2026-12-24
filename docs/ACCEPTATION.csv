@@ -11,10 +11,10 @@ R09;Google;Révocation et suppression purgent les données concernées;À tester
 R10;Google;Quota épuisé sans boucle de tentatives;OK (test intégration Rust);src-tauri/tests/api.rs (quota_403_and_429_do_not_retry_in_a_loop);1 seule requête sur 403 quota et 429
 R11;Google;WebView distante sans droits Tauri;OK (politique existante);src-tauri/src/commands.rs (validate_tauri_caller);Maintenu
 R12;Likes;Note existante visible partout;Partiel (mini-lecteur);ui/studio.html (#transport-yt-like), ui/tests/client-youtube.test.js;Lecture seule sous youtube.readonly
-R13;Likes;Like explicite confirmé puis visible sur le compte autorisé;Bloqué (décision D21);docs/DECISIONS.md (D21);Scope youtube.force-ssl non activé en production
+R13;Likes;Like explicite confirmé puis visible sur le compte autorisé;Partiel (autorisé D21, raccordé);commands.rs::set_track_rating + https.rs::post_rate + ui/app.js (#transport-yt-like);Recette compte réel avec scope youtube.force-ssl à effectuer
 R14;Likes;Retrait par none sans dislike;OK (unitaire Rust);src-tauri/src/youtube_ratings.rs;rate_url_allows_only_like_and_none OK
-R15;Likes;Double clic sans écriture concurrente;À tester;;En attente d'activation éventuelle de D21
-R16;Likes;Échec réseau avec restauration ou relecture;À tester;;En attente d'activation éventuelle de D21
+R15;Likes;Double clic sans écriture concurrente;Partiel (verrou UI raccordé);ui/app.js (uiState.ratingInFlight);Recette réelle à effectuer
+R16;Likes;Échec réseau avec restauration ou relecture;Partiel (restauration UI raccordée);ui/app.js (prevRating restore + #live-status);Recette réelle à effectuer
 R17;Likes;Réponse tardive A sans impact sur B;OK (JS vérifié);ui/app.js (trackRef guard), ui/tests/client-youtube.test.js;Testé en unitaire
 R18;Likes;Favori RMusic indépendant du like;OK (UI);ui/studio.html, ui/history.js;Libellés et états séparés
 R19;Accueil;Compte nouveau avec données YouTube visibles automatiquement;Partiel (raccordé);ui/app.js (ensureYoutubeHomeShelves);Recette compte réel à effectuer

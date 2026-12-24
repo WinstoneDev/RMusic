@@ -51,6 +51,13 @@ export async function runClientYoutubeTests() {
           canWrite: false,
         };
       }
+      if (cmd === "set_track_rating") {
+        return {
+          trackRef: payload.trackRef,
+          rating: payload.rating,
+          canWrite: true,
+        };
+      }
       if (cmd === "open_official_link") {
         return { status: "opened" };
       }
@@ -80,6 +87,14 @@ export async function runClientYoutubeTests() {
   // Stale/mismatched trackRef falls back safely to unknown/read-only
   const mismatched = await client.trackRating("trk_1_999");
   assert.deepEqual(mismatched, { trackRef: "trk_1_999", rating: "unknown", canWrite: false });
+
+  // Write rating strictly allows only "like" or "none" (never "dislike")
+  const rated = await client.setTrackRating("trk_1_1", "like");
+  assert.deepEqual(rated, { trackRef: "trk_1_1", rating: "like", canWrite: true });
+  const unrated = await client.setTrackRating("trk_1_1", "none");
+  assert.deepEqual(unrated, { trackRef: "trk_1_1", rating: "none", canWrite: true });
+  await assert.rejects(() => client.setTrackRating("trk_1_1", "dislike"));
+  await assert.rejects(() => client.setTrackRating("https://evil.test", "like"));
 
   // Official link fallback validates trackRef and never passes raw URLs
   const opened = await client.openOfficialLink("trk_1_1");

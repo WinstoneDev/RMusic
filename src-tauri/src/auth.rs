@@ -126,6 +126,42 @@ impl AuthorizationRequest {
         pkce: &PkceChallenge,
         state: String,
     ) -> Result<Self, AuthError> {
+        Self::build_with_profile(
+            client_id,
+            redirect_uri,
+            pkce,
+            state,
+            AuthScopeProfile::Readonly,
+        )
+    }
+
+    pub fn build_persistent(
+        client_id: &str,
+        redirect_uri: &str,
+        pkce: &PkceChallenge,
+        state: String,
+    ) -> Result<Self, AuthError> {
+        let mut req = Self::build_with_profile(
+            client_id,
+            redirect_uri,
+            pkce,
+            state,
+            AuthScopeProfile::OptInLikesWrite,
+        )?;
+        req.url
+            .query_pairs_mut()
+            .append_pair("access_type", "offline")
+            .append_pair("prompt", "consent");
+        Ok(req)
+    }
+
+    pub fn build_with_profile(
+        client_id: &str,
+        redirect_uri: &str,
+        pkce: &PkceChallenge,
+        state: String,
+        profile: AuthScopeProfile,
+    ) -> Result<Self, AuthError> {
         if client_id.is_empty()
             || redirect_uri.is_empty()
             || state.is_empty()
@@ -145,12 +181,16 @@ impl AuthorizationRequest {
         {
             return Err(AuthError::InvalidResponse);
         }
+        let scope = match profile {
+            AuthScopeProfile::Readonly => YOUTUBE_READONLY_SCOPE,
+            AuthScopeProfile::OptInLikesWrite => YOUTUBE_FORCE_SSL_SCOPE,
+        };
         let mut url = Url::parse(GOOGLE_AUTH_ENDPOINT).map_err(|_| AuthError::InvalidResponse)?;
         url.query_pairs_mut()
             .append_pair("client_id", client_id)
             .append_pair("redirect_uri", redirect_uri)
             .append_pair("response_type", "code")
-            .append_pair("scope", YOUTUBE_READONLY_SCOPE)
+            .append_pair("scope", scope)
             .append_pair("code_challenge", &pkce.challenge)
             .append_pair("code_challenge_method", "S256")
             .append_pair("state", &state);
@@ -183,16 +223,40 @@ impl Drop for AuthorizationRequest {
 pub struct AccessToken {
     value: String,
     expires_at: Instant,
+    can_write_ratings: bool,
+    refresh_token: Option<String>,
 }
 
 impl AccessToken {
     pub fn from_token_response(body: &str, now: Instant) -> Result<Self, AuthError> {
+        Self::from_token_response_inner(body, now, AuthScopeProfile::Readonly, false)
+    }
+
+    pub fn from_token_response_with_profile(
+        body: &str,
+        now: Instant,
+        profile: AuthScopeProfile,
+    ) -> Result<Self, AuthError> {
+        Self::from_token_response_inner(body, now, profile, false)
+    }
+
+    pub fn from_token_response_persistent(body: &str, now: Instant) -> Result<Self, AuthError> {
+        Self::from_token_response_inner(body, now, AuthScopeProfile::OptInLikesWrite, true)
+    }
+
+    fn from_token_response_inner(
+        body: &str,
+        now: Instant,
+        profile: AuthScopeProfile,
+        keep_refresh_token: bool,
+    ) -> Result<Self, AuthError> {
         #[derive(Deserialize)]
         struct TokenResponse<'a> {
             access_token: &'a str,
             token_type: &'a str,
             scope: Option<&'a str>,
             expires_in: u64,
+            refresh_token: Option<&'a str>,
         }
         let response: TokenResponse<'_> =
             serde_json::from_str(body).map_err(|_| AuthError::InvalidResponse)?;
@@ -200,20 +264,52 @@ impl AccessToken {
             return Err(AuthError::InvalidResponse);
         }
         let scope = response.scope.ok_or(AuthError::InvalidScope)?;
-        if !has_exact_readonly_scope(scope) {
-            return Err(AuthError::InvalidScope);
-        }
+        let can_write_ratings = match profile {
+            AuthScopeProfile::Readonly => {
+                if !has_exact_readonly_scope(scope) {
+                    return Err(AuthError::InvalidScope);
+                }
+                false
+            }
+            AuthScopeProfile::OptInLikesWrite => {
+                if has_exact_likes_write_scope(scope) {
+                    true
+                } else if has_exact_readonly_scope(scope) {
+                    false
+                } else {
+                    return Err(AuthError::InvalidScope);
+                }
+            }
+        };
         if !(1..=86_400).contains(&response.expires_in) || response.access_token.is_empty() {
             return Err(AuthError::InvalidResponse);
         }
         let expires_at = now
             .checked_add(Duration::from_secs(response.expires_in))
             .ok_or(AuthError::InvalidResponse)?;
-        // Intentionally ignore `refresh_token` if present (D14).
+        let refresh_token = if keep_refresh_token {
+            response
+                .refresh_token
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(str::to_owned)
+        } else {
+            None
+        };
         Ok(Self {
             value: response.access_token.to_owned(),
             expires_at,
+            can_write_ratings,
+            refresh_token,
         })
+    }
+
+    pub fn refresh_token(&self) -> Option<&str> {
+        self.refresh_token.as_deref()
+    }
+
+    pub fn can_write_ratings(&self) -> bool {
+        self.can_write_ratings
     }
 
     pub fn is_expired(&self, now: Instant) -> bool {
@@ -244,6 +340,9 @@ impl fmt::Debug for AccessToken {
 impl Drop for AccessToken {
     fn drop(&mut self) {
         clear_string(&mut self.value);
+        if let Some(refresh) = &mut self.refresh_token {
+            clear_string(refresh);
+        }
     }
 }
 
@@ -296,6 +395,12 @@ impl SessionStore {
 
     pub fn is_generation_current(&self, generation: u64) -> bool {
         self.generation == generation && self.token.is_some()
+    }
+
+    pub fn can_write_ratings(&mut self, now: Instant) -> bool {
+        self.active_token(now)
+            .map(AccessToken::can_write_ratings)
+            .unwrap_or(false)
     }
 }
 

@@ -3,6 +3,7 @@ identifier = "allow-studio-commands"
 description = "Autorise uniquement les commandes locales fermees pour la vue studio."
 commands.allow = [
   "connect",
+  "restore_session",
   "disconnect",
   "search",
   "playlists",
@@ -11,6 +12,7 @@ commands.allow = [
   "subscriptions",
   "music_trends",
   "track_rating",
+  "set_track_rating",
   "select",
   "open_official_link",
   "resize_player",
