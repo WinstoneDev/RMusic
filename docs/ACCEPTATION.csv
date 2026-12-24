@@ -39,7 +39,7 @@ R37;Paroles;Mouvements réduits et accès clavier;OK (code);ui/app.js (prefers-r
 R38;Paroles;Source absente ou non autorisée sans fuite de texte;OK (conception);ui/app.js;Import local utilisateur uniquement
 R39;Lecteur;Compact visible aux quatre résolutions;À tester;;Recette Windows 11 multi-résolutions à faire
 R40;Lecteur;Vidéo et Paroles sans double démarrage;À tester;;Remplacement lecteur officiel à finaliser
-R41;Lecteur;Aucun masquage ni recouvrement du lecteur officiel;Bloqué (D19);docs/DECISIONS.md (D19/D20);ytm_session masqué encore présent
+R41;Lecteur;Aucun masquage ni recouvrement du lecteur officiel;Partiel (bascule code effectuée);commands.rs::select -> player::open_studio_player;Recette MSIX réelle requise (D18/D22)
 R42;Lecteur;Audio seul absent pour fournisseur incompatible;OK (code);src-tauri/src/provider.rs;Capacités explicites
 R43;Lecteur;Contenu non intégrable avec lien officiel;À tester;;À finaliser avec le lecteur officiel visible
 R44;Lecteur;File A B C avec fin double sans saut;OK (JS vérifié);ui/tests/playback.test.js;Dédoublonnage endedSeq couvert

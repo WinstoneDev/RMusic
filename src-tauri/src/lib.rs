@@ -76,14 +76,6 @@ pub fn run() {
                 app.state::<local_commands::LocalAudioState>()
                     .attach_media_controls(hwnd.0 as isize);
             }
-            let app_handle = app.handle().clone();
-            std::thread::spawn(move || {
-                std::thread::sleep(std::time::Duration::from_millis(900));
-                let handle = app_handle.clone();
-                let _ = app_handle.run_on_main_thread(move || {
-                    handle.state::<ytm_session::YtmSession>().prewarm(&handle);
-                });
-            });
             Ok(())
         })
         .on_window_event(|window, event| {

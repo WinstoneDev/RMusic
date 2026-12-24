@@ -886,30 +886,32 @@ pub async fn select(
     webview: tauri::Webview,
     request: tauri::ipc::Request<'_>,
     state: tauri::State<'_, StudioState>,
-    local: tauri::State<'_, crate::local_commands::LocalAudioState>,
     ytm: tauri::State<'_, crate::ytm_session::YtmSession>,
 ) -> Result<StatusResponse, &'static str> {
+    use tauri::Manager;
     validate_tauri_caller(&webview, &request)?;
     let input: SelectInput = parse_request_body(&request)?;
-    let _bounds = match input.bounds {
+    let bounds = match input.bounds {
         Some(raw) => Some(raw.validated().ok_or_else(|| ApiError::Invalid.as_code())?),
         None => None,
     };
     let state = state.inner().clone();
     let _player_guard = state.lock_player()?;
     let (generation, destination) = state.resolve_track_destination(input, Instant::now())?;
-    // Close any legacy docked embed surface and open the hidden YouTube Music session.
-    crate::player::close_studio_player(&app);
-    if ytm.open_track(&app, &destination).is_err() {
+    // Ensure no legacy hidden YouTube Music session plays concurrently (D20/D22).
+    ytm.pause_if_open(&app);
+    let owner = app
+        .get_webview_window(STUDIO_WINDOW_LABEL)
+        .ok_or_else(|| ApiError::Player.as_code())?;
+    if crate::player::open_studio_player(&app, &owner, destination, bounds).is_err() {
         let _ = state.set_player_open(false);
         return Err("player");
     }
     if !state.is_generation_current(generation, Instant::now()) {
-        ytm.pause_if_open(&app);
+        crate::player::close_studio_player(&app);
         let _ = state.set_player_open(false);
         return Err(ApiError::SignedOut.as_code());
     }
-    local.activate_youtube_music();
     state.set_player_open(true)?;
     Ok(StatusResponse { status: "opened" })
 }
