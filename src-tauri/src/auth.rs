@@ -15,6 +15,21 @@ use std::{
 use url::Url;
 
 pub const YOUTUBE_READONLY_SCOPE: &str = "https://www.googleapis.com/auth/youtube.readonly";
+/// Optional scope required ONLY if the user explicitly opts in to YouTube likes sync (`videos.rate`).
+/// Never requested by default; documented in docs/DECISIONS.md (D21).
+pub const YOUTUBE_FORCE_SSL_SCOPE: &str = "https://www.googleapis.com/auth/youtube.force-ssl";
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum AuthScopeProfile {
+    #[default]
+    Readonly,
+    OptInLikesWrite,
+}
+
+pub fn has_exact_likes_write_scope(scope: &str) -> bool {
+    let mut scopes = scope.split_whitespace();
+    scopes.next() == Some(YOUTUBE_FORCE_SSL_SCOPE) && scopes.next().is_none()
+}
 pub const GOOGLE_AUTH_ENDPOINT: &str = "https://accounts.google.com/o/oauth2/v2/auth";
 const CALLBACK_PATH: &str = "/callback";
 const MAX_REQUEST_LINE_BYTES: usize = 4096;

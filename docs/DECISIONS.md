@@ -248,5 +248,15 @@ L’ouverture dans une WebView, un secret intégré au binaire et le renouvellem
 À la suite de l’audit complet de `0.1.8.1` (`d605a7f`), le responsable fixe trois décisions directrices consignées dans [ROADMAP.md](ROADMAP.md) :
 
 1. **1A — Lecture YouTube officielle visible** : la distribution publique repose sur un lecteur officiel visible et conforme. Le développement de la WebView YouTube Music masquée ([D19](#d19)) est suspendu.
+
+<a id="d21"></a>
+## D21 · Portée optionnelle `youtube.force-ssl` pour les likes (`videos.rate`)
+
+Conformément à la revue Google (`02-GOOGLE.md`), la portée par défaut de RMusic reste strictement **`https://www.googleapis.com/auth/youtube.readonly`** ([D14](#d14)).
+
+- **Profil optionnel isolé** : `src-tauri/src/auth.rs` définit `AuthScopeProfile::OptInLikesWrite` (`youtube.force-ssl`) uniquement comme profil non activé par défaut. Aucune requête de production ne demande cette portée sans consentement explicite spécifique de l’utilisateur et validation du projet Google Cloud.
+- **Usage strictement borné** : si ce profil est un jour activé, `src-tauri/src/youtube_ratings.rs` n’expose que `videos.getRating` et `videos.rate` limité à `like` ou `none` (jamais `dislike`). Aucune méthode d’écriture générique n’est exposée au JS.
+- **Refus et retour arrière** : un refus ou une annulation conserve l’accès en lecture seule (`youtube.readonly`). Un like YouTube n’est jamais remplacé silencieusement par un favori local RMusic.
+- **Jetons** : exclusivement en mémoire Rust, détruits à expiration, déconnexion, changement de compte ou fermeture.
 2. **2A — Recentrage hors audio local** : la page Musique locale et les imports de fichiers/dossiers sont retirés de l’expérience principale (Jalon 2). Le moteur audio local reste temporairement gelé dans Git.
 3. **3B — Règle OAuth [D14](#d14) différée** : le jeton `youtube.readonly` reste strictement en mémoire Rust pour l’instant. La distinction UX entre autorisation API et session du site sera clarifiée au Jalon 3, et toute évolution de la persistance OAuth fera l’objet d’une décision explicite ultérieure.

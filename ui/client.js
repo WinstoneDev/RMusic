@@ -154,6 +154,19 @@ function sanitizePlaylist(raw) {
   );
 }
 
+function sanitizeChannel(raw) {
+  if (!raw || typeof raw !== "object" || !isValidRef(raw.channelRef)) {
+    return null;
+  }
+  const title = typeof raw.title === "string" ? raw.title.slice(0, 512) : "";
+  const thumbnail = sanitizeThumbnail(raw.thumbnail);
+  return Object.freeze(
+    thumbnail
+      ? { channelRef: raw.channelRef, title, thumbnail }
+      : { channelRef: raw.channelRef, title }
+  );
+}
+
 function sanitizePage(raw, mapItem) {
   if (!raw || typeof raw !== "object" || !Array.isArray(raw.items)) {
     throw makeClientError("internal");
@@ -268,6 +281,44 @@ export function createStudioClient(options = {}) {
     async ytmHideWindow() {
       const response = await call("ytm_hide_window", {});
       return sanitizeStatus(response, "hidden");
+    },
+
+    async likedVideos(cursor = null) {
+      const cleanCursor = assertOptionalCursor(cursor);
+      const response = await call("liked_videos", cleanCursor ? { cursor: cleanCursor } : {});
+      return sanitizePage(response, sanitizeTrack);
+    },
+
+    async subscriptions(cursor = null) {
+      const cleanCursor = assertOptionalCursor(cursor);
+      const response = await call("subscriptions", cleanCursor ? { cursor: cleanCursor } : {});
+      return sanitizePage(response, sanitizeChannel);
+    },
+
+    async musicTrends(regionCode = "FR") {
+      const clean = typeof regionCode === "string" ? regionCode.trim().toUpperCase() : "FR";
+      if (!/^[A-Z]{2}$/.test(clean)) {
+        throw makeClientError("invalid");
+      }
+      const response = await call("music_trends", { regionCode: clean });
+      return sanitizePage(response, sanitizeTrack);
+    },
+
+    async trackRating(trackRef) {
+      if (!isValidRef(trackRef)) {
+        throw makeClientError("invalid");
+      }
+      const raw = await call("track_rating", { trackRef });
+      if (!raw || typeof raw !== "object" || raw.trackRef !== trackRef) {
+        return Object.freeze({ trackRef, rating: "unknown", canWrite: false });
+      }
+      const allowed = ["like", "dislike", "none", "unknown"];
+      const rating = allowed.includes(raw.rating) ? raw.rating : "unknown";
+      return Object.freeze({
+        trackRef,
+        rating,
+        canWrite: Boolean(raw.canWrite),
+      });
     },
 
     async artistMetadata(name) {

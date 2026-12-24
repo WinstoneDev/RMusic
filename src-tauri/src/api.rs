@@ -100,6 +100,13 @@ pub struct PlaylistItem {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ChannelItem {
+    pub channel_ref: String,
+    pub title: String,
+    pub thumbnail_url: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Page<T> {
     pub items: Vec<T>,
     pub next: Option<String>,
@@ -143,6 +150,8 @@ enum CursorKind {
     Search { query: String },
     Playlists,
     PlaylistTracks { playlist_id: String },
+    LikedVideos,
+    Subscriptions,
 }
 
 #[derive(Clone, Debug)]
@@ -473,6 +482,204 @@ impl YoutubeClient {
             CursorKind::PlaylistTracks { playlist_id },
         );
         Ok(Page { items, next })
+    }
+
+    pub fn liked_videos<T: HttpTransport>(
+        &mut self,
+        session: &mut impl ApiSession,
+        transport: &T,
+        cursor: Option<&str>,
+        max_results: u8,
+        now: Instant,
+    ) -> Result<Page<TrackItem>, ApiError> {
+        let (generation, bearer) = self.authorize(session, now)?;
+        let page_token = match cursor {
+            Some(reference) => {
+                let entry = self.take_cursor(reference, generation)?;
+                match entry.kind {
+                    CursorKind::LikedVideos => Some(entry.page_token),
+                    _ => return Err(ApiError::Invalid),
+                }
+            }
+            None => None,
+        };
+        let url =
+            crate::youtube_library::build_liked_videos_url(max_results, page_token.as_deref())
+                .ok_or(ApiError::Invalid)?;
+        let response = transport.get(&url, &bearer)?;
+        session.validate_generation(generation)?;
+        let json = parse_ok_json(response)?;
+        let items = json["items"]
+            .as_array()
+            .ok_or(ApiError::Internal)?
+            .iter()
+            .map(|item| {
+                let video_id = item["id"].as_str().filter(|id| valid_resource_id(id));
+                let raw_title = item["snippet"]["title"].as_str().unwrap_or_default();
+                let unavailable = raw_title == "Deleted video"
+                    || raw_title == "Private video"
+                    || video_id.is_none();
+                let title = clean_snippet_text(raw_title);
+                let channel = clean_snippet_text(
+                    item["snippet"]["channelTitle"].as_str().unwrap_or_default(),
+                );
+                let thumbnail_url = if unavailable {
+                    None
+                } else {
+                    extract_thumbnail(&item["snippet"])
+                };
+                let (track_ref, track_id, availability) = if unavailable {
+                    (
+                        self.mint_unavailable_ref(generation),
+                        None,
+                        TrackAvailability::Unavailable,
+                    )
+                } else {
+                    let vid = video_id.unwrap_or_default();
+                    (
+                        self.mint_track_ref(generation, vid),
+                        Some(stable_track_id(vid)),
+                        TrackAvailability::Candidate,
+                    )
+                };
+                TrackItem {
+                    track_ref,
+                    track_id,
+                    title,
+                    channel,
+                    availability,
+                    thumbnail_url,
+                }
+            })
+            .collect();
+        let next = self.mint_next_cursor(generation, &json, CursorKind::LikedVideos);
+        Ok(Page { items, next })
+    }
+
+    pub fn subscriptions<T: HttpTransport>(
+        &mut self,
+        session: &mut impl ApiSession,
+        transport: &T,
+        cursor: Option<&str>,
+        max_results: u8,
+        now: Instant,
+    ) -> Result<Page<ChannelItem>, ApiError> {
+        let (generation, bearer) = self.authorize(session, now)?;
+        let page_token = match cursor {
+            Some(reference) => {
+                let entry = self.take_cursor(reference, generation)?;
+                match entry.kind {
+                    CursorKind::Subscriptions => Some(entry.page_token),
+                    _ => return Err(ApiError::Invalid),
+                }
+            }
+            None => None,
+        };
+        let url =
+            crate::youtube_library::build_subscriptions_url(max_results, page_token.as_deref())
+                .ok_or(ApiError::Invalid)?;
+        let response = transport.get(&url, &bearer)?;
+        session.validate_generation(generation)?;
+        let json = parse_ok_json(response)?;
+        let items = json["items"]
+            .as_array()
+            .ok_or(ApiError::Internal)?
+            .iter()
+            .filter_map(|item| {
+                let channel_id = item["snippet"]["resourceId"]["channelId"]
+                    .as_str()
+                    .filter(|id| valid_resource_id(id))?;
+                let title =
+                    clean_snippet_text(item["snippet"]["title"].as_str().unwrap_or_default());
+                let thumbnail_url = extract_thumbnail(&item["snippet"]);
+                Some(ChannelItem {
+                    channel_ref: self.mint_playlist_ref(generation, channel_id),
+                    title,
+                    thumbnail_url,
+                })
+            })
+            .collect();
+        let next = self.mint_next_cursor(generation, &json, CursorKind::Subscriptions);
+        Ok(Page { items, next })
+    }
+
+    pub fn music_trends<T: HttpTransport>(
+        &mut self,
+        session: &mut impl ApiSession,
+        transport: &T,
+        region_code: &str,
+        max_results: u8,
+        now: Instant,
+    ) -> Result<Page<TrackItem>, ApiError> {
+        let (generation, bearer) = self.authorize(session, now)?;
+        let url = crate::youtube_library::build_music_trends_url(region_code, max_results)
+            .ok_or(ApiError::Invalid)?;
+        let response = transport.get(&url, &bearer)?;
+        session.validate_generation(generation)?;
+        let json = parse_ok_json(response)?;
+        let items = json["items"]
+            .as_array()
+            .ok_or(ApiError::Internal)?
+            .iter()
+            .map(|item| {
+                let video_id = item["id"].as_str().filter(|id| valid_resource_id(id));
+                let title =
+                    clean_snippet_text(item["snippet"]["title"].as_str().unwrap_or_default());
+                let channel = clean_snippet_text(
+                    item["snippet"]["channelTitle"].as_str().unwrap_or_default(),
+                );
+                let thumbnail_url = extract_thumbnail(&item["snippet"]);
+                let (track_ref, track_id, availability) = match video_id {
+                    Some(vid) => (
+                        self.mint_track_ref(generation, vid),
+                        Some(stable_track_id(vid)),
+                        TrackAvailability::Candidate,
+                    ),
+                    None => (
+                        self.mint_unavailable_ref(generation),
+                        None,
+                        TrackAvailability::Unavailable,
+                    ),
+                };
+                TrackItem {
+                    track_ref,
+                    track_id,
+                    title,
+                    channel,
+                    availability,
+                    thumbnail_url,
+                }
+            })
+            .collect();
+        Ok(Page { items, next: None })
+    }
+
+    pub fn track_rating<T: HttpTransport>(
+        &mut self,
+        session: &mut impl ApiSession,
+        transport: &T,
+        track_ref: &str,
+        now: Instant,
+    ) -> Result<crate::youtube_ratings::VideoRating, ApiError> {
+        let (generation, bearer) = self.authorize(session, now)?;
+        let video_id = self.resolve_track_id(generation, track_ref)?.to_owned();
+        let url =
+            crate::youtube_ratings::build_get_rating_url(&[&video_id]).ok_or(ApiError::Invalid)?;
+        let response = transport.get(&url, &bearer)?;
+        session.validate_generation(generation)?;
+        let json = parse_ok_json(response)?;
+        let raw_items = json["items"].as_array().ok_or(ApiError::Internal)?;
+        for item in raw_items {
+            if item["videoId"].as_str() == Some(video_id.as_str()) {
+                return Ok(match item["rating"].as_str() {
+                    Some("like") => crate::youtube_ratings::VideoRating::Like,
+                    Some("dislike") => crate::youtube_ratings::VideoRating::Dislike,
+                    Some("none") => crate::youtube_ratings::VideoRating::None,
+                    _ => crate::youtube_ratings::VideoRating::Unknown,
+                });
+            }
+        }
+        Ok(crate::youtube_ratings::VideoRating::Unknown)
     }
 
     fn authorize(

@@ -7,6 +7,7 @@ import {
   formatIndex,
   formatRelativeDate,
 } from "./dom.js";
+import { stripTrailingTopic } from "./artist_credits.js";
 
 function matchesFilter(entry, filterTerm) {
   if (!filterTerm) return true;
@@ -197,7 +198,7 @@ export function renderLibraryView({
         if (thumb) mainBtn.appendChild(thumb);
         const meta = el("span", "track-meta");
         meta.appendChild(el("span", "track-title", entry.title || "Titre"));
-        const sub = [entry.artist || entry.channel || "Artiste inconnu", entry.album]
+        const sub = [stripTrailingTopic(entry.artist || entry.channel || "Artiste inconnu"), entry.album]
           .filter(Boolean)
           .join(" · ");
         meta.appendChild(el("span", "track-sub", sub));
@@ -449,7 +450,8 @@ export function renderLibraryView({
     if (thumb) mainBtn.appendChild(thumb);
     const meta = el("span", "track-meta");
     meta.appendChild(el("span", "track-title", entry.title || "Titre"));
-    const artistLabel = entry.artist || entry.channel || "Artiste inconnu";
+    const rawArtistLabel = entry.artist || entry.channel || "Artiste inconnu";
+    const artistLabel = stripTrailingTopic(rawArtistLabel) || "Artiste inconnu";
     const dateLabel = formatRelativeDate(isFavTab ? entry.addedAt : entry.playedAt);
     const sub = [artistLabel, entry.album, dateLabel].filter(Boolean).join(" · ");
     meta.appendChild(el("span", "track-sub", sub));

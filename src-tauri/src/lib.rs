@@ -1,4 +1,5 @@
 pub mod api;
+pub mod artist_credits;
 pub mod audio_engine;
 pub mod auth;
 pub mod commands;
@@ -13,6 +14,8 @@ mod platform;
 pub mod player;
 pub mod provider;
 pub mod window;
+pub mod youtube_library;
+pub mod youtube_ratings;
 pub mod ytm;
 pub mod ytm_session;
 
@@ -38,6 +41,10 @@ pub fn run() {
             commands::search,
             commands::playlists,
             commands::tracks,
+            commands::liked_videos,
+            commands::subscriptions,
+            commands::music_trends,
+            commands::track_rating,
             commands::select,
             commands::resize_player,
             commands::close_player,

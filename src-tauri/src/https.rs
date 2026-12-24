@@ -208,7 +208,12 @@ fn validate_destination(url: &Url) -> Result<(), ApiError> {
         || url.fragment().is_some()
         || !matches!(
             url.path(),
-            "/youtube/v3/search" | "/youtube/v3/playlists" | "/youtube/v3/playlistItems"
+            "/youtube/v3/search"
+                | "/youtube/v3/playlists"
+                | "/youtube/v3/playlistItems"
+                | "/youtube/v3/videos"
+                | "/youtube/v3/videos/getRating"
+                | "/youtube/v3/subscriptions"
         )
     {
         return Err(ApiError::Invalid);
@@ -245,7 +250,7 @@ mod tests {
             "https://www.googleapis.com:444/youtube/v3/search",
             "https://user@www.googleapis.com/youtube/v3/search",
             "https://www.googleapis.com/youtube/v3/search#fragment",
-            "https://www.googleapis.com/youtube/v3/videos",
+            "https://www.googleapis.com/youtube/v3/videos/rate",
         ] {
             assert_eq!(
                 validate_destination(&Url::parse(raw).unwrap()),

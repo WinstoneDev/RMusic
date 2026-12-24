@@ -1,21 +1,16 @@
 /* RMusic Studio — Fiche Artiste (métadonnées vérifiées TheAudioDB + titres de la bibliothèque). */
 import { clearChildren, createStateCard, createThumb, el, formatIndex } from "./dom.js";
-
-function normalizeName(value) {
-  return typeof value === "string" ? value.trim().toLowerCase() : "";
-}
+import { exactArtistMatch, stripTrailingTopic } from "./artist_credits.js";
 
 function collectMatchingLibraryTracks(artistName, { favorites, recent, personalPlaylists }) {
-  const target = normalizeName(artistName);
-  if (!target) return [];
+  if (!artistName || !stripTrailingTopic(artistName)) return [];
   const seen = new Set();
   const out = [];
   const push = (track) => {
     if (!track || typeof track !== "object") return;
     const key = track.trackId || track.trackRef || track.title;
     if (!key || seen.has(key)) return;
-    const artist = normalizeName(track.artist || track.channel || "");
-    if (!artist || (!artist.includes(target) && !target.includes(artist))) return;
+    if (!exactArtistMatch(track, artistName)) return;
     seen.add(key);
     out.push(track);
   };
@@ -138,7 +133,9 @@ export function renderArtistView({
       if (thumb) mainBtn.appendChild(thumb);
       const meta = el("span", "track-meta");
       meta.appendChild(el("span", "track-title", entry.title || "Titre"));
-      const sub = [entry.artist || entry.channel || "", entry.album || ""].filter(Boolean).join(" · ");
+      const sub = [stripTrailingTopic(entry.artist || entry.channel || ""), entry.album || ""]
+        .filter(Boolean)
+        .join(" · ");
       if (sub) meta.appendChild(el("span", "track-sub", sub));
       mainBtn.appendChild(meta);
       mainBtn.addEventListener("click", () => onPlayTrack(entry, artistName));

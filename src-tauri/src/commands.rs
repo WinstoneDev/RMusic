@@ -1,7 +1,7 @@
 use crate::{
     api::{
-        ApiError, ApiSession, HttpTransport, Page, PlaylistItem, TrackAvailability, TrackItem,
-        YoutubeClient, MAX_QUERY_CHARS, MAX_REF_CHARS,
+        ApiError, ApiSession, ChannelItem, HttpTransport, Page, PlaylistItem, TrackAvailability,
+        TrackItem, YoutubeClient, MAX_QUERY_CHARS, MAX_REF_CHARS,
     },
     auth::{AccessToken, AuthError, SessionStore},
     https::{ThumbnailFetcher, YoutubeHttpsTransport},
@@ -73,6 +73,45 @@ impl From<PlaylistItem> for PlaylistDto {
             thumbnail: None,
         }
     }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ChannelDto {
+    pub channel_ref: String,
+    pub title: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub thumbnail: Option<String>,
+}
+
+impl From<ChannelItem> for ChannelDto {
+    fn from(item: ChannelItem) -> Self {
+        Self {
+            channel_ref: item.channel_ref,
+            title: item.title,
+            thumbnail: None,
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VideoRatingDto {
+    pub track_ref: String,
+    pub rating: crate::youtube_ratings::VideoRating,
+    pub can_write: bool,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct TrendsInput {
+    pub region_code: String,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct TrackRatingInput {
+    pub track_ref: String,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -499,6 +538,79 @@ impl StudioState {
         })
     }
 
+    fn liked_videos_raw_at_generation<T: HttpTransport>(
+        &self,
+        transport: &T,
+        input: PlaylistsInput,
+        now: Instant,
+        generation: u64,
+    ) -> Result<Page<TrackItem>, &'static str> {
+        validate_optional_ref(input.cursor.as_deref())?;
+        self.catalog(generation, now, |client, session, now| {
+            client.liked_videos(
+                session,
+                transport,
+                input.cursor.as_deref(),
+                DEFAULT_PAGE_SIZE,
+                now,
+            )
+        })
+    }
+
+    fn subscriptions_raw_at_generation<T: HttpTransport>(
+        &self,
+        transport: &T,
+        input: PlaylistsInput,
+        now: Instant,
+        generation: u64,
+    ) -> Result<Page<ChannelItem>, &'static str> {
+        validate_optional_ref(input.cursor.as_deref())?;
+        self.catalog(generation, now, |client, session, now| {
+            client.subscriptions(
+                session,
+                transport,
+                input.cursor.as_deref(),
+                DEFAULT_PAGE_SIZE,
+                now,
+            )
+        })
+    }
+
+    fn music_trends_raw_at_generation<T: HttpTransport>(
+        &self,
+        transport: &T,
+        input: TrendsInput,
+        now: Instant,
+        generation: u64,
+    ) -> Result<Page<TrackItem>, &'static str> {
+        let region = input.region_code.trim();
+        if region.len() != 2 || !region.bytes().all(|b| b.is_ascii_alphabetic()) {
+            return Err(ApiError::Invalid.as_code());
+        }
+        self.catalog(generation, now, |client, session, now| {
+            client.music_trends(session, transport, region, DEFAULT_PAGE_SIZE, now)
+        })
+    }
+
+    fn track_rating_at_generation<T: HttpTransport>(
+        &self,
+        transport: &T,
+        input: TrackRatingInput,
+        now: Instant,
+        generation: u64,
+    ) -> Result<VideoRatingDto, &'static str> {
+        validate_optional_ref(Some(&input.track_ref))?;
+        let track_ref = input.track_ref;
+        let rating = self.catalog(generation, now, |client, session, now| {
+            client.track_rating(session, transport, &track_ref, now)
+        })?;
+        Ok(VideoRatingDto {
+            track_ref,
+            rating,
+            can_write: false,
+        })
+    }
+
     fn playlists_at_generation<T: HttpTransport>(
         &self,
         transport: &T,
@@ -872,6 +984,132 @@ pub async fn metadata_artist(
             .await
             .map_err(|_| ApiError::Internal.as_code())?;
     Ok(result)
+}
+
+#[tauri::command]
+pub async fn liked_videos(
+    webview: tauri::Webview,
+    request: tauri::ipc::Request<'_>,
+    state: tauri::State<'_, StudioState>,
+) -> Result<PageDto<TrackDto>, &'static str> {
+    validate_tauri_caller(&webview, &request)?;
+    let input: PlaylistsInput = parse_request_body(&request)?;
+    let state = state.inner().clone();
+    let generation = state.generation(Instant::now())?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let transport = YoutubeHttpsTransport::new().map_err(ApiError::as_code)?;
+        let page =
+            state.liked_videos_raw_at_generation(&transport, input, Instant::now(), generation)?;
+        let urls: Vec<Option<String>> =
+            page.items.iter().map(|i| i.thumbnail_url.clone()).collect();
+        let thumbs = state.fetch_and_cache_thumbnails(generation, urls);
+        let items = page
+            .items
+            .into_iter()
+            .zip(thumbs)
+            .map(|(item, thumbnail)| {
+                let mut dto = TrackDto::from(item);
+                dto.thumbnail = thumbnail;
+                dto
+            })
+            .collect();
+        Ok(PageDto {
+            items,
+            next: page.next,
+        })
+    })
+    .await
+    .map_err(|_| ApiError::Internal.as_code())?
+}
+
+#[tauri::command]
+pub async fn subscriptions(
+    webview: tauri::Webview,
+    request: tauri::ipc::Request<'_>,
+    state: tauri::State<'_, StudioState>,
+) -> Result<PageDto<ChannelDto>, &'static str> {
+    validate_tauri_caller(&webview, &request)?;
+    let input: PlaylistsInput = parse_request_body(&request)?;
+    let state = state.inner().clone();
+    let generation = state.generation(Instant::now())?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let transport = YoutubeHttpsTransport::new().map_err(ApiError::as_code)?;
+        let page =
+            state.subscriptions_raw_at_generation(&transport, input, Instant::now(), generation)?;
+        let urls: Vec<Option<String>> =
+            page.items.iter().map(|i| i.thumbnail_url.clone()).collect();
+        let thumbs = state.fetch_and_cache_thumbnails(generation, urls);
+        let items = page
+            .items
+            .into_iter()
+            .zip(thumbs)
+            .map(|(item, thumbnail)| {
+                let mut dto = ChannelDto::from(item);
+                dto.thumbnail = thumbnail;
+                dto
+            })
+            .collect();
+        Ok(PageDto {
+            items,
+            next: page.next,
+        })
+    })
+    .await
+    .map_err(|_| ApiError::Internal.as_code())?
+}
+
+#[tauri::command]
+pub async fn music_trends(
+    webview: tauri::Webview,
+    request: tauri::ipc::Request<'_>,
+    state: tauri::State<'_, StudioState>,
+) -> Result<PageDto<TrackDto>, &'static str> {
+    validate_tauri_caller(&webview, &request)?;
+    let input: TrendsInput = parse_request_body(&request)?;
+    let state = state.inner().clone();
+    let generation = state.generation(Instant::now())?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let transport = YoutubeHttpsTransport::new().map_err(ApiError::as_code)?;
+        let page =
+            state.music_trends_raw_at_generation(&transport, input, Instant::now(), generation)?;
+        let urls: Vec<Option<String>> =
+            page.items.iter().map(|i| i.thumbnail_url.clone()).collect();
+        let thumbs = state.fetch_and_cache_thumbnails(generation, urls);
+        let items = page
+            .items
+            .into_iter()
+            .zip(thumbs)
+            .map(|(item, thumbnail)| {
+                let mut dto = TrackDto::from(item);
+                dto.thumbnail = thumbnail;
+                dto
+            })
+            .collect();
+        Ok(PageDto {
+            items,
+            next: page.next,
+        })
+    })
+    .await
+    .map_err(|_| ApiError::Internal.as_code())?
+}
+
+#[tauri::command]
+pub async fn track_rating(
+    webview: tauri::Webview,
+    request: tauri::ipc::Request<'_>,
+    state: tauri::State<'_, StudioState>,
+) -> Result<VideoRatingDto, &'static str> {
+    validate_tauri_caller(&webview, &request)?;
+    let input: TrackRatingInput = parse_request_body(&request)?;
+    let state = state.inner().clone();
+    let generation = state.generation(Instant::now())?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let transport = YoutubeHttpsTransport::new().map_err(ApiError::as_code)?;
+        state.track_rating_at_generation(&transport, input, Instant::now(), generation)
+    })
+    .await
+    .map_err(|_| ApiError::Internal.as_code())?
 }
 
 #[tauri::command]
