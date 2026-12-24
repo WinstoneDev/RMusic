@@ -17,6 +17,7 @@ export function renderSettingsView({
   els,
   connected,
   ytmSignedIn,
+  ytmWindowOpen = false,
   onOpenYtmLogin,
   onConnect,
   onDisconnect,
@@ -63,14 +64,21 @@ export function renderSettingsView({
   aCard.appendChild(aBtn);
   wrap.appendChild(aCard);
 
-  // Carte 2 : Session du site de lecture
+  // Carte 2 : Lecteur et session YouTube Music
   const sCard = el("section", "settings-card");
   const sHead = el("div", "settings-card-head");
-  sHead.appendChild(el("h3", "settings-card-title", "Session du site de lecture"));
+  sHead.appendChild(el("h3", "settings-card-title", "Lecteur YouTube Music"));
   const sPillText =
-    ytmSignedIn === true ? "Active" : ytmSignedIn === false ? "Déconnectée" : "Vérification…";
+    ytmSignedIn === true
+      ? "Session active"
+      : ytmSignedIn === false
+        ? "Non connectée"
+        : ytmWindowOpen
+          ? "Vérification…"
+          : "Lecteur officiel";
   const sPill = el("span", "status-pill", sPillText);
-  sPill.dataset.tone = ytmSignedIn === true ? "ok" : ytmSignedIn === false ? "warn" : "muted";
+  sPill.dataset.tone =
+    ytmSignedIn === true ? "ok" : ytmSignedIn === false ? "warn" : "muted";
   sHead.appendChild(sPill);
   sCard.appendChild(sHead);
   sCard.appendChild(
@@ -78,16 +86,18 @@ export function renderSettingsView({
       "p",
       "settings-card-desc",
       ytmSignedIn === true
-        ? "Session du site détectée comme active. Cet état est indépendant de l’autorisation catalogue."
+        ? "Session du site détectée comme active. La lecture principale utilise désormais le lecteur officiel visible."
         : ytmSignedIn === false
-          ? "Session du site déconnectée. Cette session est distincte de l’autorisation catalogue."
-          : "État de la session du site en cours de vérification."
+          ? "Session du site non connectée. La lecture principale utilise le lecteur officiel visible."
+          : ytmWindowOpen
+            ? "Fenêtre YouTube Music ouverte : vérification de l’état de la session…"
+            : "La lecture passe désormais par le lecteur officiel visible. La fenêtre YouTube Music n’est plus ouverte au démarrage."
     )
   );
   const sBtn = el(
     "button",
     "btn-header-action",
-    ytmSignedIn === true ? "Ouvrir la session du site" : "Se connecter au site"
+    ytmSignedIn === true ? "Ouvrir la fenêtre YouTube Music" : "Ouvrir YouTube Music (optionnel)"
   );
   sBtn.type = "button";
   sBtn.addEventListener("click", onOpenYtmLogin);

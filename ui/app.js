@@ -339,6 +339,7 @@ function mountStudioUi() {
     localQuery: "",
     audioQuality: "auto",
     ytmSignedIn: null,
+    ytmWindowOpen: false,
     playback: null,
     pollTimer: null,
     ytmStatusAt: 0,
@@ -2085,6 +2086,7 @@ function mountStudioUi() {
       els,
       connected: snap.connected,
       ytmSignedIn: uiState.ytmSignedIn,
+      ytmWindowOpen: uiState.ytmWindowOpen,
       independentPrefs: loadIndependentPrefs(),
       onSaveIndependentPrefs: (next) => {
         try {
@@ -2114,9 +2116,15 @@ function mountStudioUi() {
       onOpenYtmLogin: async () => {
         try {
           await client.ytmOpenLogin();
-          els.liveStatus.textContent = "Fenêtre de connexion ouverte.";
+          uiState.ytmWindowOpen = true;
+          els.liveStatus.textContent = "Fenêtre YouTube Music ouverte.";
+          if (uiState.source === "settings") {
+            renderSettingsCatalog();
+          }
+          setTimeout(syncInitialYtmStatus, 1800);
+          setTimeout(syncInitialYtmStatus, 4500);
         } catch (_err) {
-          els.liveStatus.textContent = "Impossible d’ouvrir la fenêtre de connexion.";
+          els.liveStatus.textContent = "Impossible d’ouvrir la fenêtre YouTube Music.";
         }
       },
     });
@@ -3636,17 +3644,26 @@ function mountStudioUi() {
   syncSourceNav();
   renderQueue();
   renderAll(controller.getSnapshot());
-  const syncInitialYtmStatus = () => {
+  function syncInitialYtmStatus() {
     client.ytmStatus().then((s) => {
-      if (s && typeof s.signedIn === "boolean") {
+      if (!s) return;
+      let changed = false;
+      if (typeof s.windowOpen === "boolean" && uiState.ytmWindowOpen !== s.windowOpen) {
+        uiState.ytmWindowOpen = s.windowOpen;
+        changed = true;
+      }
+      if (typeof s.signedIn === "boolean" && uiState.ytmSignedIn !== s.signedIn) {
         uiState.ytmSignedIn = s.signedIn;
+        changed = true;
+      }
+      if (changed) {
         syncSourceNav();
         if (uiState.source === "settings") {
           renderSettingsCatalog();
         }
       }
     }).catch(() => {});
-  };
+  }
   setTimeout(syncInitialYtmStatus, 1800);
   setTimeout(syncInitialYtmStatus, 5000);
 

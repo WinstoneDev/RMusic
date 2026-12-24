@@ -165,6 +165,7 @@ impl YtmSession {
                 .title("RMusic — Connexion YouTube Music")
                 .inner_size(1024.0, 720.0)
                 .min_inner_size(480.0, 360.0)
+                .background_color(tauri::window::Color(0x0c, 0x0b, 0x0f, 0xff))
                 .visible(show)
                 .data_directory(profile)
                 .additional_browser_args(

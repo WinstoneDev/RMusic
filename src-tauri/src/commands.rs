@@ -980,15 +980,29 @@ pub async fn select(
     let state = state.inner().clone();
     let _player_guard = state.lock_player()?;
     let (generation, destination) = state.resolve_track_destination(input, Instant::now())?;
-    // Ensure no legacy hidden YouTube Music session plays concurrently (D20/D22).
-    ytm.pause_if_open(&app);
     let owner = app
         .get_webview_window(STUDIO_WINDOW_LABEL)
         .ok_or_else(|| ApiError::Player.as_code())?;
-    if crate::player::open_studio_player(&app, &owner, destination, bounds).is_err() {
+    let open_res = crate::player::open_studio_player(&app, &owner, destination.clone(), bounds);
+    if open_res.is_err() {
+        // Dev-only fallback when running unpackaged (no MSIX identity).
+        // Release builds and MSIX-packaged builds never fall back to ytm_session (D20/D22).
+        #[cfg(debug_assertions)]
+        if crate::platform::current_package_name().is_none() {
+            ytm.open_track(&app, &destination)?;
+            if !state.is_generation_current(generation, Instant::now()) {
+                ytm.pause_if_open(&app);
+                let _ = state.set_player_open(false);
+                return Err(ApiError::SignedOut.as_code());
+            }
+            state.set_player_open(true)?;
+            return Ok(StatusResponse { status: "opened" });
+        }
         let _ = state.set_player_open(false);
         return Err("player");
     }
+    // Ensure no legacy hidden YouTube Music session plays concurrently (D20/D22).
+    ytm.pause_if_open(&app);
     if !state.is_generation_current(generation, Instant::now()) {
         crate::player::close_studio_player(&app);
         let _ = state.set_player_open(false);
@@ -1018,7 +1032,7 @@ pub fn open_official_link(
 }
 
 #[tauri::command]
-pub fn ytm_open_login(
+pub async fn ytm_open_login(
     app: tauri::AppHandle,
     webview: tauri::Webview,
     request: tauri::ipc::Request<'_>,
