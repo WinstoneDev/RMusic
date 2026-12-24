@@ -78,25 +78,38 @@ struct CachedYtm {
 
 fn advance_ended_seq(
     was_playing: &mut Option<String>,
+    last_video_id: Option<&str>,
     ended_seq: &mut u64,
     snap: &YtmSnapshot,
-) -> bool {
+) -> Option<String> {
     if snap.ad {
-        return false;
+        return None;
+    }
+    if snap.raw_state == 0 && was_playing.is_some() && *was_playing == snap.video_id {
+        let ended = was_playing.take();
+        *ended_seq = ended_seq.wrapping_add(1);
+        return ended;
+    }
+    if let (Some(playing), Some(requested), Some(current)) = (
+        was_playing.as_deref(),
+        last_video_id,
+        snap.video_id.as_deref(),
+    ) {
+        if playing == requested && current != requested {
+            // YouTube Music auto-advanced past the requested track between polls.
+            let ended = was_playing.take();
+            *ended_seq = ended_seq.wrapping_add(1);
+            return ended;
+        }
     }
     if snap.status == PlaybackStatus::Playing && snap.video_id.is_some() {
         *was_playing = snap.video_id.clone();
-        return false;
-    }
-    if snap.raw_state == 0 && was_playing.is_some() && *was_playing == snap.video_id {
-        *was_playing = None;
-        *ended_seq = ended_seq.wrapping_add(1);
-        return true;
+        return None;
     }
     if snap.video_id.is_some() && *was_playing != snap.video_id {
         *was_playing = None;
     }
-    false
+    None
 }
 
 #[derive(Clone)]
@@ -451,12 +464,16 @@ impl YtmSession {
                 };
                 let mut was_playing = guard.was_playing_video_id.take();
                 let mut ended_seq = guard.ended_seq;
-                let ended_now = advance_ended_seq(&mut was_playing, &mut ended_seq, &snap);
+                let ended_video = advance_ended_seq(
+                    &mut was_playing,
+                    guard.last_video_id.as_deref(),
+                    &mut ended_seq,
+                    &snap,
+                );
                 guard.was_playing_video_id = was_playing;
                 guard.ended_seq = ended_seq;
-                if ended_now {
-                    guard.ended_track_id =
-                        snap.video_id.as_deref().map(crate::api::stable_track_id);
+                if let Some(vid) = ended_video {
+                    guard.ended_track_id = Some(crate::api::stable_track_id(&vid));
                     guard.ended_cause = Some("natural");
                 }
                 guard.snapshot = Some(snap);
@@ -641,24 +658,74 @@ mod tests {
     fn ended_seq_increments_once_on_natural_end() {
         let mut was_playing = None;
         let mut seq = 0;
-        assert!(!advance_ended_seq(
-            &mut was_playing,
-            &mut seq,
-            &snap(Some("abc"), PlaybackStatus::Playing, 1, false)
-        ));
+        assert_eq!(
+            advance_ended_seq(
+                &mut was_playing,
+                Some("abc"),
+                &mut seq,
+                &snap(Some("abc"), PlaybackStatus::Playing, 1, false)
+            ),
+            None
+        );
         assert_eq!(seq, 0);
-        assert!(advance_ended_seq(
-            &mut was_playing,
-            &mut seq,
-            &snap(Some("abc"), PlaybackStatus::Stopped, 0, false)
-        ));
+        assert_eq!(
+            advance_ended_seq(
+                &mut was_playing,
+                Some("abc"),
+                &mut seq,
+                &snap(Some("abc"), PlaybackStatus::Stopped, 0, false)
+            ),
+            Some("abc".to_owned())
+        );
         assert_eq!(seq, 1);
         // Repeated ended poll must NOT double-increment.
-        assert!(!advance_ended_seq(
-            &mut was_playing,
-            &mut seq,
-            &snap(Some("abc"), PlaybackStatus::Stopped, 0, false)
-        ));
+        assert_eq!(
+            advance_ended_seq(
+                &mut was_playing,
+                Some("abc"),
+                &mut seq,
+                &snap(Some("abc"), PlaybackStatus::Stopped, 0, false)
+            ),
+            None
+        );
+        assert_eq!(seq, 1);
+    }
+
+    #[test]
+    fn ended_seq_detects_direct_autoplay_transition_past_requested_track() {
+        let mut was_playing = None;
+        let mut seq = 0;
+        assert_eq!(
+            advance_ended_seq(
+                &mut was_playing,
+                Some("vidA"),
+                &mut seq,
+                &snap(Some("vidA"), PlaybackStatus::Playing, 1, false)
+            ),
+            None
+        );
+        assert_eq!(seq, 0);
+        // YouTube Music skipped straight to vidB between polls without exposing state 0.
+        assert_eq!(
+            advance_ended_seq(
+                &mut was_playing,
+                Some("vidA"),
+                &mut seq,
+                &snap(Some("vidB"), PlaybackStatus::Playing, 1, false)
+            ),
+            Some("vidA".to_owned())
+        );
+        assert_eq!(seq, 1);
+        // Subsequent polls on vidB must NOT double-increment while RMusic loads its queue track.
+        assert_eq!(
+            advance_ended_seq(
+                &mut was_playing,
+                Some("vidA"),
+                &mut seq,
+                &snap(Some("vidB"), PlaybackStatus::Playing, 1, false)
+            ),
+            None
+        );
         assert_eq!(seq, 1);
     }
 
@@ -667,23 +734,35 @@ mod tests {
         let mut was_playing = None;
         let mut seq = 0;
         // Stop/end without ever playing.
-        assert!(!advance_ended_seq(
-            &mut was_playing,
-            &mut seq,
-            &snap(Some("abc"), PlaybackStatus::Stopped, 0, false)
-        ));
+        assert_eq!(
+            advance_ended_seq(
+                &mut was_playing,
+                Some("abc"),
+                &mut seq,
+                &snap(Some("abc"), PlaybackStatus::Stopped, 0, false)
+            ),
+            None
+        );
         assert_eq!(seq, 0);
         // Ad playing then ad ending must NOT advance the user's queue.
-        assert!(!advance_ended_seq(
-            &mut was_playing,
-            &mut seq,
-            &snap(Some("abc"), PlaybackStatus::Playing, 1, true)
-        ));
-        assert!(!advance_ended_seq(
-            &mut was_playing,
-            &mut seq,
-            &snap(Some("abc"), PlaybackStatus::Stopped, 0, true)
-        ));
+        assert_eq!(
+            advance_ended_seq(
+                &mut was_playing,
+                Some("abc"),
+                &mut seq,
+                &snap(Some("abc"), PlaybackStatus::Playing, 1, true)
+            ),
+            None
+        );
+        assert_eq!(
+            advance_ended_seq(
+                &mut was_playing,
+                Some("abc"),
+                &mut seq,
+                &snap(Some("abc"), PlaybackStatus::Stopped, 0, true)
+            ),
+            None
+        );
         assert_eq!(seq, 0);
     }
 
@@ -691,16 +770,24 @@ mod tests {
     fn ended_seq_ignores_different_video_end() {
         let mut was_playing = None;
         let mut seq = 0;
-        assert!(!advance_ended_seq(
-            &mut was_playing,
-            &mut seq,
-            &snap(Some("vid1"), PlaybackStatus::Playing, 1, false)
-        ));
-        assert!(!advance_ended_seq(
-            &mut was_playing,
-            &mut seq,
-            &snap(Some("vid2"), PlaybackStatus::Stopped, 0, false)
-        ));
+        assert_eq!(
+            advance_ended_seq(
+                &mut was_playing,
+                None,
+                &mut seq,
+                &snap(Some("vid1"), PlaybackStatus::Playing, 1, false)
+            ),
+            None
+        );
+        assert_eq!(
+            advance_ended_seq(
+                &mut was_playing,
+                None,
+                &mut seq,
+                &snap(Some("vid2"), PlaybackStatus::Stopped, 0, false)
+            ),
+            None
+        );
         assert_eq!(seq, 0);
     }
 }

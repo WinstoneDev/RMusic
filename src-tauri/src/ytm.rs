@@ -122,9 +122,11 @@ pub const READ_SCRIPT: &str = r#"(() => {
     const signedIn = typeof cfg === 'boolean' ? cfg : (hasSignInLink ? false : (hasAvatarBtn ? true : null));
     const playerState = api && typeof p.getPlayerState === 'function' ? Number(p.getPlayerState()) : -2;
     const videoState = v ? (v.ended ? 0 : v.paused ? 2 : 1) : -2;
-    const effectiveState = playerState === 1 || playerState === 2 || playerState === 3 || playerState === 0
-      ? playerState
-      : videoState;
+    const effectiveState = (v && v.ended)
+      ? 0
+      : (playerState === 1 || playerState === 2 || playerState === 3 || playerState === 0
+        ? playerState
+        : videoState);
     const apiDur = api && typeof p.getDuration === 'function' ? Number(p.getDuration()) || 0 : 0;
     const vidDur = v && isFinite(v.duration) && v.duration > 0 ? Number(v.duration) : 0;
     const apiVol = api && typeof p.getVolume === 'function' ? Number(p.getVolume()) : NaN;
