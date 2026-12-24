@@ -2,11 +2,11 @@
 
 # RMusic
 
-**Lecteur de bureau open source multisource (bibliothèque audio locale + intégration YouTube Music) en Rust & Tauri 2.**
+**Lecteur de musique de bureau open source, sans compte, en Rust & Tauri 2.**
 
 [![Platform](https://img.shields.io/badge/platform-Windows%2011%20%7C%20macOS%20(wip)%20%7C%20Linux%20(wip)-1f45c4)](#plateformes-et-prérequis)
 [![Stack](https://img.shields.io/badge/stack-Rust%20%7C%20Tauri%202%20%7C%20Vanilla%20JS-4a1525)](#architecture)
-[![Version](https://img.shields.io/badge/version-0.3.0.0%20(beta%20locale)-8f1d38)](CHANGELOG.md)
+[![État](https://img.shields.io/badge/%C3%A9tat-en%20d%C3%A9veloppement-8f1d38)](CHANGELOG.md)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
 *Projet indépendant, non officiel et sans affiliation avec Google ou YouTube.*
@@ -17,42 +17,35 @@
 
 ## Aperçu
 
-RMusic vise à offrir une **interface musicale desktop unifiée** (façon lecteur audio natif, sans interface vidéo au premier plan) reposant sur une architecture **multisource** :
+RMusic cherche et lit de la musique dans une interface de bureau native, sans fenêtre vidéo ni compte à connecter.
 
-- **`LocalAudioProvider`** : moteur de lecture audio local complet (MP3, FLAC, M4A, AAC, WAV, OGG, Opus), bibliothèque persistante, métadonnées & pochettes intégrées (`data:` URI), recherche, file d'attente, historique, reprise de lecture, paroles synchronisées **LRC** et contrôles multimédias Windows (SMTC).
-- **`YouTubeMusicProvider`** :
-  - Recherche et tendances publiques de YouTube Music, **sans compte ni clé Google**.
-  - Lecture des flux audio publics par le moteur Rust, sans téléchargement ni contournement de DRM ou de Premium.
-  - Usage non officiel, contraire aux conditions d'utilisation de YouTube : il peut cesser de fonctionner à tout moment.
+- **YouTube Music, sans compte** : recherche, tendances et lecture des titres publics, sans compte, clé ni cookie Google. Pas de téléchargement, pas de contournement de DRM ou de Premium.
+- **Bibliothèque personnelle** : favoris, playlists et historique gardés sur votre ordinateur.
+- **Fichiers audio locaux** : le moteur de lecture existe, mais l'import n'est pas encore accessible dans l'interface.
 
-> **État actuel (`0.1.8.1`, branche `ytm-session-bridge`)**
-> Le prototype est fonctionnel localement sous Windows 11 (empaqueté en MSIX de test). Aucune release publique n'est encore publiée.
+> **Usage non officiel.** L'accès à YouTube Music est contraire aux conditions d'utilisation de YouTube. Il peut cesser de fonctionner à tout moment.
 
----
-
-## Captures d'écran
-
-<!-- Ajouter des captures anonymisées dans docs/screenshots/ avant publication publique -->
-*Emplacement prévu : `docs/screenshots/studio-home.png`, `docs/screenshots/studio-listening.png`, `docs/screenshots/studio-settings.png`.*
+> **État actuel** : l'application fonctionne sous Windows 11 en la compilant soi-même. Aucun installateur n'est encore publié.
 
 ---
 
 ## Fonctionnalités
 
-### Audio local
-- Lecture **MP3, FLAC, M4A, AAC, WAV, OGG, Opus** (`symphonia`).
-- Import de fichiers et de dossiers ; la suppression d'un titre de la bibliothèque ne supprime jamais le fichier sur disque.
-- Extraction des métadonnées et pochettes (validées par octets magiques JPEG/PNG/WebP, bornées en taille, servies en `data:` URI conforme à la CSP).
-- Contrôles complets : lecture/pause, précédent/suivant, seek, volume, muet, aléatoire, répétition.
-- Historique d'écoute et reprise après redémarrage (persistance atomique dans le dossier applicatif de l'OS).
-- Paroles synchronisées au format **LRC** avec défilement sur la ligne active.
-- Intégration aux touches multimédias Windows 11 (**SMTC**).
+### Musique en ligne
+- Recherche par titre ou artiste, avec chargement de résultats supplémentaires.
+- Tendances musicales françaises sur l'accueil.
+- Lecture, pause, déplacement, volume, muet, titre précédent et suivant, aléatoire et répétition.
+- File d'attente avec passage automatique au titre suivant.
 
-### YouTube Music (non officiel)
-- Recherche paginée et tendances musicales, sans connexion.
-- Lecture, pause, déplacement, volume, file d'attente, aléatoire et répétition.
-- Page **Accueil** (reprise, écoutes récentes, favoris, playlists RMusic, tendances).
-- Page **Paramètres** (raccourcis et préférences de découverte).
+### Bibliothèque personnelle
+- Favoris, playlists RMusic et historique d'écoute, stockés localement.
+- Fiches artiste et album.
+- Import de paroles (texte, LRC, TTML).
+
+### Limites connues
+- Après un redémarrage, un favori ou un titre de playlist doit réapparaître dans la recherche ou les tendances avant de pouvoir être relu.
+- La touche multimédia « suivant » du clavier n'agit pas encore sur les titres en ligne.
+- La liste des raccourcis affichée dans les paramètres ne correspond pas encore à tous les raccourcis réels.
 
 ### Interface Studio (`ui/`)
 - Vanilla HTML / CSS / ES Modules (aucun framework ni bundler).
@@ -69,7 +62,7 @@ RMusic/
 │   ├── src/
 │   │   ├── lib.rs              # Point d'entrée Tauri, commandes IPC et cycle de vie
 │   │   ├── provider.rs         # Interface multisource & capacités (capabilities)
-│   │   ├── audio_engine.rs     # Moteur audio local
+│   │   ├── audio_engine.rs     # Moteur de lecture (flux et fichiers)
 │   │   ├── local_library.rs    # Bibliothèque locale persistante, tags & pochettes
 │   │   ├── local_commands.rs   # Commandes IPC audio local & lecteur unifié
 │   │   ├── lyrics.rs           # Parseur LRC / paroles texte
@@ -96,7 +89,7 @@ RMusic/
 
 | Plateforme | Moteur WebView | État |
 | --- | --- | --- |
-| Windows 11 x64 | WebView2 Evergreen | Cible principale, prototype testé en MSIX local |
+| Windows 11 x64 | WebView2 Evergreen | Cible principale, testé |
 | macOS | WKWebView | À valider |
 | Linux | WebKitGTK 4.1 | À valider |
 
@@ -113,15 +106,14 @@ RMusic/
 ```powershell
 # Vérifications Rust
 cargo fmt --manifest-path src-tauri/Cargo.toml -- --check
-cargo clippy --locked --offline --all-targets --manifest-path src-tauri/Cargo.toml -- -D warnings
-cargo test --locked --offline --manifest-path src-tauri/Cargo.toml
+cargo clippy --locked --all-targets --manifest-path src-tauri/Cargo.toml -- -D warnings
+cargo test --locked --manifest-path src-tauri/Cargo.toml
 
 # Tests UI hors ligne
-node ui/tests/search.test.js
-node ui/tests/playlists.test.js
+# Les 12 suites sont lancées par la commande de .github/workflows/ci.yml
 
-# Build de l'exécutable
-cargo build --locked --offline --manifest-path src-tauri/Cargo.toml
+# Compiler et lancer l'application
+cargo run --locked --manifest-path src-tauri/Cargo.toml
 ```
 
 ---

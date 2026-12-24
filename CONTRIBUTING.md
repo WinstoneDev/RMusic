@@ -1,10 +1,10 @@
 # Contribuer à RMusic
 
-Le projet est en phase de faisabilité. Commencez par [le plan](docs/PLAN.md), [les décisions](docs/DECISIONS.md) et [les règles communes](AGENTS.md). Une contribution est bienvenue pour reproduire une limite du moteur, améliorer la documentation ou traiter une tâche ouverte. Ne publiez jamais de données de compte.
+Le projet est en développement. Commencez par [le plan](docs/PLAN.md), [les décisions](docs/DECISIONS.md) et [les règles communes](AGENTS.md). Une contribution est bienvenue pour reproduire une limite du moteur, améliorer la documentation ou traiter une tâche ouverte. Ne publiez jamais de données de compte.
 
 ## Choisir une tâche
 
-1. Vérifiez le verdict du [prototype](docs/ESSAI.md), les dépendances et les travaux en cours. Avant J0, seules T01 et T02 sont prévues, dans cet ordre. Proposez un changement de périmètre dans une issue avant de le réaliser.
+1. Vérifiez le verdict du [prototype](docs/ESSAI.md), les dépendances et les travaux en cours. Proposez un changement de périmètre dans une issue avant de le réaliser.
 2. Partez de la branche principale à jour dans votre fork ou votre copie de travail. Utilisez une branche par tâche, par exemple `t03-navigation`. Gardez les modifications et leurs tests dans une seule petite PR.
 3. Isolez tout code système dans `src-tauri/src/platform/` derrière le contrat commun. Toute nouvelle permission, dépendance ou communication avec la page exige une justification, des tests de refus et une mise à jour des décisions.
 4. Si le comportement change, mettez à jour les documents et [CHANGELOG.md](CHANGELOG.md). Dans la PR, précisez le pourquoi, les étapes de test et les OS réellement essayés. Faites relire avant intégration.
@@ -48,6 +48,6 @@ Vérifier le graphe effectif, les avis de sécurité, les licences et les source
 
 ## Confidentialité et droits
 
-Le site conserve la responsabilité des comptes, du catalogue, des publicités et de la lecture. Aucun accès aux cookies et jetons du site, aux requêtes de médias ou aux formulaires de connexion. RMusic n’utilise aucun compte, clé ou jeton Google ([D25](docs/DECISIONS.md#d25)). Aucun contournement de l’abonnement ou des protections. En cas de faille, suivre [SECURITY.md](SECURITY.md).
+Aucun accès aux cookies et jetons du site ou aux formulaires de connexion. Les flux audio publics sont lus uniquement par le moteur Rust, sans compte ni téléchargement ([D24](docs/DECISIONS.md#d24)). RMusic n’utilise aucun compte, clé ou jeton Google ([D25](docs/DECISIONS.md#d25)). Aucun contournement de l’abonnement ou des protections. En cas de faille, suivre [SECURITY.md](SECURITY.md).
 
 Proposez uniquement des contributions originales ou compatibles avec la [licence MIT](LICENSE). En soumettant votre travail, vous acceptez sa diffusion sous cette licence. Conservez les mentions requises des tiers. Ne copiez ni le code de YTMDesktop ni les ressources graphiques du service.
