@@ -1,7 +1,25 @@
 use crate::auth::{AuthError, SessionStore};
 use serde_json::Value;
+use sha2::{Digest, Sha256};
 use std::{collections::HashMap, fmt, time::Instant};
 use url::Url;
+
+/// Deterministic, non-reversible opaque track identity derived from a YouTube
+/// video ID so favorites and history never depend on ephemeral `track_ref`
+/// values or expose raw video IDs to the Studio frontend.
+pub fn stable_track_id(video_id: &str) -> String {
+    let mut hasher = Sha256::new();
+    hasher.update(b"rmusic:yt:");
+    hasher.update(video_id.as_bytes());
+    let digest = hasher.finalize();
+    let mut out = String::with_capacity(35);
+    out.push_str("yt_");
+    for byte in &digest[..16] {
+        use std::fmt::Write;
+        let _ = write!(out, "{byte:02x}");
+    }
+    out
+}
 
 pub const YOUTUBE_API_BASE: &str = "https://www.googleapis.com/youtube/v3";
 pub const MAX_QUERY_CHARS: usize = 200;
@@ -67,6 +85,7 @@ pub enum TrackAvailability {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct TrackItem {
     pub track_ref: String,
+    pub track_id: Option<String>,
     pub title: String,
     pub channel: String,
     pub availability: TrackAvailability,
@@ -285,18 +304,21 @@ impl YoutubeClient {
                     item["snippet"]["channelTitle"].as_str().unwrap_or_default(),
                 );
                 let thumbnail_url = extract_thumbnail(&item["snippet"]);
-                let (track_ref, availability) = match video_id {
+                let (track_ref, track_id, availability) = match video_id {
                     Some(id) => (
                         self.mint_track_ref(generation, id),
+                        Some(stable_track_id(id)),
                         TrackAvailability::Candidate,
                     ),
                     None => (
                         self.mint_unavailable_ref(generation),
+                        None,
                         TrackAvailability::Unavailable,
                     ),
                 };
                 TrackItem {
                     track_ref,
+                    track_id,
                     title,
                     channel,
                     availability,
@@ -421,19 +443,23 @@ impl YoutubeClient {
                 } else {
                     extract_thumbnail(&item["snippet"])
                 };
-                let (track_ref, availability) = if unavailable {
+                let (track_ref, track_id, availability) = if unavailable {
                     (
                         self.mint_unavailable_ref(generation),
+                        None,
                         TrackAvailability::Unavailable,
                     )
                 } else {
+                    let vid = video_id.unwrap_or_default();
                     (
-                        self.mint_track_ref(generation, video_id.unwrap_or_default()),
+                        self.mint_track_ref(generation, vid),
+                        Some(stable_track_id(vid)),
                         TrackAvailability::Candidate,
                     )
                 };
                 TrackItem {
                     track_ref,
+                    track_id,
                     title,
                     channel,
                     availability,
@@ -687,4 +713,18 @@ fn decodes_youtube_html_entities() {
         "A <B> 'C'"
     );
     assert_eq!(decode_html_entities("Plain & unknown"), "Plain & unknown");
+}
+
+#[cfg(test)]
+#[test]
+fn stable_track_id_is_deterministic_and_opaque() {
+    let raw_id = "dQw4w9WgXcQ";
+    let first = stable_track_id(raw_id);
+    let second = stable_track_id(raw_id);
+    let other = stable_track_id("9bZkp7q19f0");
+    assert_eq!(first, second);
+    assert_ne!(first, other);
+    assert!(first.starts_with("yt_"));
+    assert_eq!(first.len(), 35);
+    assert!(!first.contains(raw_id));
 }

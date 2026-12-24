@@ -67,6 +67,8 @@ struct CachedYtm {
     last_video_id: Option<String>,
     was_playing_video_id: Option<String>,
     ended_seq: u64,
+    ended_track_id: Option<String>,
+    ended_cause: Option<&'static str>,
     pending_autoplay: bool,
     autoplay_attempts: u8,
     audio_quality: AudioQuality,
@@ -449,9 +451,14 @@ impl YtmSession {
                 };
                 let mut was_playing = guard.was_playing_video_id.take();
                 let mut ended_seq = guard.ended_seq;
-                advance_ended_seq(&mut was_playing, &mut ended_seq, &snap);
+                let ended_now = advance_ended_seq(&mut was_playing, &mut ended_seq, &snap);
                 guard.was_playing_video_id = was_playing;
                 guard.ended_seq = ended_seq;
+                if ended_now {
+                    guard.ended_track_id =
+                        snap.video_id.as_deref().map(crate::api::stable_track_id);
+                    guard.ended_cause = Some("natural");
+                }
                 guard.snapshot = Some(snap);
                 (
                     if need_fetch { candidate } else { None },
@@ -556,6 +563,7 @@ impl YtmSession {
         let title = snap.title.clone();
         let track = UnifiedTrackDto {
             track_ref: format!("ytm_{video_id}"),
+            track_id: Some(crate::api::stable_track_id(&video_id)),
             provider: ProviderId::YoutubeMusic,
             title,
             artist: snap.artist.clone(),
@@ -579,6 +587,8 @@ impl YtmSession {
             queue_index: None,
             queue_len: 0,
             ended_seq: guard.ended_seq,
+            ended_track_id: guard.ended_track_id.clone(),
+            ended_cause: guard.ended_cause.map(str::to_owned),
             capabilities: ProviderCapabilities::YOUTUBE_MUSIC,
         })
     }

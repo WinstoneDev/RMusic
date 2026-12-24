@@ -49,13 +49,60 @@ export async function runHistoryTests() {
   assert(reloaded.toggleFavorite({ trackRef: "trk_1", title: "One" }) === false, "retrait favori");
   assert(reloaded.getFavorites().length === 0, "plus aucun favori");
 
-  // 4. Borne MAX_HISTORY_ITEMS
+  // 4. Identité stable trackId : deux trackRef différents = même favori (aucun doublon)
+  assert(
+    reloaded.toggleFavorite({
+      trackRef: "trk_2_1",
+      trackId: "yt_same_001",
+      title: "Comfortably Numb",
+      channel: "Pink Floyd",
+    }) === true,
+    "ajout favori avec trackId"
+  );
+  assert(
+    reloaded.isFavorite({ trackRef: "trk_2_53", trackId: "yt_same_001" }) === true,
+    "reconnait le favori malgré un trackRef différent"
+  );
+  assert(reloaded.isFavorite("yt_same_001") === true, "reconnait aussi par trackId brut");
+  assert(
+    reloaded.toggleFavorite({
+      trackRef: "trk_4_7",
+      trackId: "yt_same_001",
+      title: "Comfortably Numb",
+      channel: "Pink Floyd",
+    }) === false,
+    "retire le favori existant au lieu de créer un doublon"
+  );
+  assert(reloaded.getFavorites().length === 0, "aucun doublon de favori");
+
+  // 5. Session persistante (sans jeton ni lecture auto)
+  reloaded.saveSession({
+    currentTrack: { trackRef: "trk_9", trackId: "yt_sess", title: "Session Song", channel: "Artist" },
+    positionMs: 42100,
+    queueEntries: [
+      { trackRef: "trk_9", trackId: "yt_sess", title: "Session Song" },
+      { trackRef: "https://evil.example/bad", title: "Bad" },
+    ],
+    queueIndex: 0,
+    shuffle: true,
+    repeat: "all",
+    volume: 0.75,
+  });
+  const loadedSession = createLibraryStore({ storage }).loadSession();
+  assert(loadedSession !== null, "session doit persister");
+  assert(loadedSession.currentTrack.trackId === "yt_sess", "currentTrack persisté");
+  assert(loadedSession.positionMs === 42100, "positionMs persisté");
+  assert(loadedSession.queueEntries.length === 1, "URL brute filtrée de la file persistée");
+  assert(loadedSession.shuffle === true && loadedSession.repeat === "all", "modes shuffle/repeat persistés");
+  assert(loadedSession.volume === 0.75, "volume persisté");
+
+  // 6. Borne MAX_HISTORY_ITEMS
   for (let i = 0; i < MAX_HISTORY_ITEMS + 15; i += 1) {
     reloaded.recordPlay({ trackRef: "trk_cap_" + i, title: "T" + i });
   }
   assert(reloaded.getRecent().length === MAX_HISTORY_ITEMS, "historique borné à MAX_HISTORY_ITEMS");
 
-  console.log("OK history & favorites store tests (sanitize, dedup, persist, cap)");
+  console.log("OK history & favorites store tests (sanitize, dedup, trackId, session, persist, cap)");
   console.log("ALL_HISTORY_TESTS_OK");
 }
 

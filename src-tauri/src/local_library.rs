@@ -366,6 +366,7 @@ impl LocalLibrary {
         };
         UnifiedTrackDto {
             track_ref: record.track_ref.clone(),
+            track_id: Some(format!("loc_{}", record.track_ref)),
             provider: ProviderId::Local,
             title: record.title.clone(),
             artist: record.artist.clone(),

@@ -31,6 +31,8 @@ pub struct StatusResponse {
 #[serde(rename_all = "camelCase")]
 pub struct TrackDto {
     pub track_ref: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub track_id: Option<String>,
     pub title: String,
     pub channel: String,
     pub availability: &'static str,
@@ -42,6 +44,7 @@ impl From<TrackItem> for TrackDto {
     fn from(item: TrackItem) -> Self {
         Self {
             track_ref: item.track_ref,
+            track_id: item.track_id,
             title: item.title,
             channel: item.channel,
             availability: match item.availability {

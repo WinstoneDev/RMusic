@@ -445,6 +445,32 @@ function mountStudioUi() {
     }
     renderAll(snapshot);
   });
+  let lastSessionSaveMs = 0;
+  function persistSession(force = false) {
+    const wall = Date.now();
+    if (!force && wall - lastSessionSaveMs < 3000) {
+      return;
+    }
+    lastSessionSaveMs = wall;
+    const pbState = playback ? playback.getState() : null;
+    const qEntries = queue.snapshot().entries;
+    const activeId = (pbState && pbState.currentEntryId) || playlists.getSnapshot().currentEntryId;
+    const queueIndex = activeId ? qEntries.findIndex((e) => e && e.entryId === activeId) : -1;
+    libraryStore.saveSession({
+      currentTrack: (pbState && pbState.currentTrack) || uiState.localTrack || null,
+      positionMs: (uiState.playback && Number.isFinite(uiState.playback.positionMs))
+        ? uiState.playback.positionMs
+        : 0,
+      queueEntries: qEntries.map((e) => e.track),
+      queueIndex: queueIndex >= 0 ? queueIndex : null,
+      shuffle: Boolean(pbState && pbState.shuffle),
+      repeat: (pbState && pbState.repeat) || "off",
+      volume: (uiState.playback && Number.isFinite(uiState.playback.volume))
+        ? uiState.playback.volume
+        : 1,
+    });
+  }
+
   playback = createPlaybackController({
     queue,
     playlists,
@@ -453,9 +479,15 @@ function mountStudioUi() {
     onTrackSelected: (track, originLabel) => {
       uiState.localTrack = { ...track };
       uiState.localOriginLabel = originLabel || "Depuis la file";
-      libraryStore.recordPlay(track);
+      persistSession(true);
       ensurePolling();
       client.playerState().then(applyPlaybackState).catch(() => {});
+    },
+    onQualifiedPlay: (track) => {
+      libraryStore.recordPlay(track);
+      if (uiState.source === "home" || uiState.source === "history") {
+        renderAll(controller.getSnapshot());
+      }
     },
     onNotice: (message) => {
       els.liveStatus.textContent = message;
@@ -463,6 +495,7 @@ function mountStudioUi() {
     onChange: () => {
       syncTransportNextButton();
       syncTransportPrevButton();
+      persistSession(true);
     },
   });
 
@@ -1148,8 +1181,14 @@ function mountStudioUi() {
           ? (prevTrack.artist || prevTrack.channel || "")
           : "";
       const currentThumb = t.thumbnail || (prevTrack ? prevTrack.thumbnail : null);
+      const prevTrackId =
+        prevTrack && (keepPrev || prevTrack.trackRef === t.trackRef) && prevTrack.trackId
+          ? prevTrack.trackId
+          : null;
+      const resolvedTrackId = t.trackId || prevTrackId;
       uiState.localTrack = {
         trackRef: t.trackRef,
+        ...(resolvedTrackId ? { trackId: resolvedTrackId } : {}),
         provider: pb.activeProvider,
         title: nextTitle,
         channel: nextArtist,
@@ -1227,6 +1266,9 @@ function mountStudioUi() {
     syncTransportNextButton();
     if (playback) {
       playback.handlePlaybackSnapshot(pb);
+    }
+    if (pb.status === "playing") {
+      persistSession(false);
     }
     if (els.transportShuffle) {
       const shuf = Boolean(playback && playback.getState().shuffle);
@@ -1774,7 +1816,7 @@ function mountStudioUi() {
         renderQueue();
       });
       li.appendChild(mainBtn);
-      const isFav = libraryStore.isFavorite(entry.trackRef);
+      const isFav = libraryStore.isFavorite(entry);
       const favBtn = el("button", "track-queue-btn", isFav ? "♥" : "♡");
       favBtn.type = "button";
       favBtn.title = isFav ? "Retirer des favoris" : "Ajouter aux favoris";
@@ -2117,7 +2159,7 @@ function mountStudioUi() {
       artistBtn.addEventListener("click", () => openArtist(channelText));
       li.appendChild(artistBtn);
 
-      const isFav = libraryStore.isFavorite(track.trackRef);
+      const isFav = libraryStore.isFavorite(track);
       const favBtn = el("button", "track-queue-btn", isFav ? "♥" : "♡");
       favBtn.type = "button";
       favBtn.title = isFav ? "Retirer des favoris" : "Ajouter aux favoris";
@@ -2612,6 +2654,27 @@ function mountStudioUi() {
     }
     syncQueueLayout();
   });
+
+  // Restauration de session persistante (sans lecture automatique ni jeton OAuth).
+  const savedSession = libraryStore.loadSession();
+  if (savedSession) {
+    if (Array.isArray(savedSession.queueEntries) && savedSession.queueEntries.length > 0 && queue.snapshot().entries.length === 0) {
+      savedSession.queueEntries.forEach((savedTrack, idx) => {
+        const added = queue.add(savedTrack);
+        if (savedSession.queueIndex === idx) {
+          playlists.markEntryCurrent(added.entryId);
+        }
+      });
+    }
+    if (savedSession.currentTrack && !uiState.localTrack) {
+      uiState.localTrack = { ...savedSession.currentTrack };
+      uiState.localOriginLabel = "Session précédente";
+    }
+    if (playback) {
+      playback.setShuffle(savedSession.shuffle);
+      playback.setRepeat(savedSession.repeat);
+    }
+  }
 
   syncQueueLayout();
   syncSourceNav();

@@ -404,6 +404,8 @@ impl LocalAudioState {
                 queue_index: None,
                 queue_len: 0,
                 ended_seq,
+                ended_track_id: None,
+                ended_cause: None,
                 capabilities: ProviderCapabilities::NONE,
             };
         };
@@ -439,6 +441,8 @@ impl LocalAudioState {
             queue_index: data.queue_index,
             queue_len: data.queue_refs.len(),
             ended_seq,
+            ended_track_id: None,
+            ended_cause: None,
             capabilities,
         }
     }
@@ -594,6 +598,8 @@ pub fn player_state(
             queue_index: None,
             queue_len: 0,
             ended_seq: 0,
+            ended_track_id: None,
+            ended_cause: None,
             capabilities: ProviderCapabilities::YOUTUBE_MUSIC,
         });
     }
@@ -630,6 +636,8 @@ pub fn player_control(
             queue_index: None,
             queue_len: 0,
             ended_seq: 0,
+            ended_track_id: None,
+            ended_cause: None,
             capabilities: ProviderCapabilities::YOUTUBE_MUSIC,
         });
     }

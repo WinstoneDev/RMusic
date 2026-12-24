@@ -201,6 +201,8 @@ pub enum PlaybackStatus {
 #[serde(rename_all = "camelCase")]
 pub struct UnifiedTrackDto {
     pub track_ref: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub track_id: Option<String>,
     pub provider: ProviderId,
     pub title: String,
     pub artist: String,
@@ -231,6 +233,10 @@ pub struct PlaybackStateDto {
     pub queue_len: usize,
     #[serde(default)]
     pub ended_seq: u64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ended_track_id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ended_cause: Option<String>,
     pub capabilities: ProviderCapabilities,
 }
 
