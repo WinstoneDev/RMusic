@@ -403,6 +403,7 @@ impl LocalAudioState {
                 repeat: RepeatMode::Off,
                 queue_index: None,
                 queue_len: 0,
+                ended_seq,
                 capabilities: ProviderCapabilities::NONE,
             };
         };
@@ -437,6 +438,7 @@ impl LocalAudioState {
             repeat: data.repeat,
             queue_index: data.queue_index,
             queue_len: data.queue_refs.len(),
+            ended_seq,
             capabilities,
         }
     }
@@ -591,6 +593,7 @@ pub fn player_state(
             repeat: RepeatMode::Off,
             queue_index: None,
             queue_len: 0,
+            ended_seq: 0,
             capabilities: ProviderCapabilities::YOUTUBE_MUSIC,
         });
     }
@@ -626,6 +629,7 @@ pub fn player_control(
             repeat: RepeatMode::Off,
             queue_index: None,
             queue_len: 0,
+            ended_seq: 0,
             capabilities: ProviderCapabilities::YOUTUBE_MUSIC,
         });
     }

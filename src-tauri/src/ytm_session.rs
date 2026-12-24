@@ -65,11 +65,36 @@ struct CachedYtm {
     auto_hide_after_login: bool,
     login_prompted_once: bool,
     last_video_id: Option<String>,
+    was_playing_video_id: Option<String>,
+    ended_seq: u64,
     pending_autoplay: bool,
     autoplay_attempts: u8,
     audio_quality: AudioQuality,
     settings_loaded: bool,
     quality_applied_for_video: Option<String>,
+}
+
+fn advance_ended_seq(
+    was_playing: &mut Option<String>,
+    ended_seq: &mut u64,
+    snap: &YtmSnapshot,
+) -> bool {
+    if snap.ad {
+        return false;
+    }
+    if snap.status == PlaybackStatus::Playing && snap.video_id.is_some() {
+        *was_playing = snap.video_id.clone();
+        return false;
+    }
+    if snap.raw_state == 0 && was_playing.is_some() && *was_playing == snap.video_id {
+        *was_playing = None;
+        *ended_seq = ended_seq.wrapping_add(1);
+        return true;
+    }
+    if snap.video_id.is_some() && *was_playing != snap.video_id {
+        *was_playing = None;
+    }
+    false
 }
 
 #[derive(Clone)]
@@ -306,6 +331,7 @@ impl YtmSession {
                 guard.login_prompted_once = true;
             }
             guard.last_video_id = Some(video_id.clone());
+            guard.was_playing_video_id = None;
             if !can_soft_load {
                 guard.snapshot = None;
             }
@@ -421,6 +447,11 @@ impl YtmSession {
                 } else {
                     None
                 };
+                let mut was_playing = guard.was_playing_video_id.take();
+                let mut ended_seq = guard.ended_seq;
+                advance_ended_seq(&mut was_playing, &mut ended_seq, &snap);
+                guard.was_playing_video_id = was_playing;
+                guard.ended_seq = ended_seq;
                 guard.snapshot = Some(snap);
                 (
                     if need_fetch { candidate } else { None },
@@ -547,6 +578,7 @@ impl YtmSession {
             repeat: RepeatMode::Off,
             queue_index: None,
             queue_len: 0,
+            ended_seq: guard.ended_seq,
             capabilities: ProviderCapabilities::YOUTUBE_MUSIC,
         })
     }
@@ -559,6 +591,106 @@ impl YtmSession {
         if let Ok(mut guard) = self.data.lock() {
             guard.login_visible = false;
             guard.snapshot = None;
+            guard.was_playing_video_id = None;
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn snap(
+        video_id: Option<&str>,
+        status: PlaybackStatus,
+        raw_state: i64,
+        ad: bool,
+    ) -> YtmSnapshot {
+        YtmSnapshot {
+            ready: true,
+            has_api: true,
+            has_video: true,
+            raw_state,
+            signed_in: Some(true),
+            host: "music.youtube.com".to_owned(),
+            video_id: video_id.map(str::to_owned),
+            title: "Titre".to_owned(),
+            artist: "Artiste".to_owned(),
+            album: String::new(),
+            artwork_url: None,
+            status,
+            position_ms: 0,
+            duration_ms: 180_000,
+            volume: 1.0,
+            muted: false,
+            ad,
+        }
+    }
+
+    #[test]
+    fn ended_seq_increments_once_on_natural_end() {
+        let mut was_playing = None;
+        let mut seq = 0;
+        assert!(!advance_ended_seq(
+            &mut was_playing,
+            &mut seq,
+            &snap(Some("abc"), PlaybackStatus::Playing, 1, false)
+        ));
+        assert_eq!(seq, 0);
+        assert!(advance_ended_seq(
+            &mut was_playing,
+            &mut seq,
+            &snap(Some("abc"), PlaybackStatus::Stopped, 0, false)
+        ));
+        assert_eq!(seq, 1);
+        // Repeated ended poll must NOT double-increment.
+        assert!(!advance_ended_seq(
+            &mut was_playing,
+            &mut seq,
+            &snap(Some("abc"), PlaybackStatus::Stopped, 0, false)
+        ));
+        assert_eq!(seq, 1);
+    }
+
+    #[test]
+    fn ended_seq_ignores_ads_and_never_started_tracks() {
+        let mut was_playing = None;
+        let mut seq = 0;
+        // Stop/end without ever playing.
+        assert!(!advance_ended_seq(
+            &mut was_playing,
+            &mut seq,
+            &snap(Some("abc"), PlaybackStatus::Stopped, 0, false)
+        ));
+        assert_eq!(seq, 0);
+        // Ad playing then ad ending must NOT advance the user's queue.
+        assert!(!advance_ended_seq(
+            &mut was_playing,
+            &mut seq,
+            &snap(Some("abc"), PlaybackStatus::Playing, 1, true)
+        ));
+        assert!(!advance_ended_seq(
+            &mut was_playing,
+            &mut seq,
+            &snap(Some("abc"), PlaybackStatus::Stopped, 0, true)
+        ));
+        assert_eq!(seq, 0);
+    }
+
+    #[test]
+    fn ended_seq_ignores_different_video_end() {
+        let mut was_playing = None;
+        let mut seq = 0;
+        assert!(!advance_ended_seq(
+            &mut was_playing,
+            &mut seq,
+            &snap(Some("vid1"), PlaybackStatus::Playing, 1, false)
+        ));
+        assert!(!advance_ended_seq(
+            &mut was_playing,
+            &mut seq,
+            &snap(Some("vid2"), PlaybackStatus::Stopped, 0, false)
+        ));
+        assert_eq!(seq, 0);
     }
 }

@@ -36,6 +36,7 @@ async function runCase({ capabilitiesNext, candidate, selectOk = true }) {
     "client",
     "playlists",
     "controller",
+    "playback",
     "els",
     "applyPlaybackState",
     "ensurePolling",
@@ -71,6 +72,7 @@ async function runCase({ capabilitiesNext, candidate, selectOk = true }) {
         return selectOk ? { ok: true } : { ok: false, code: "player" };
       },
     },
+    null,
     { liveStatus },
     () => {},
     () => {},
@@ -80,7 +82,7 @@ async function runCase({ capabilitiesNext, candidate, selectOk = true }) {
   return { calls, liveStatus: liveStatus.textContent };
 }
 
-async function main() {
+export async function runQueuePriorityTests() {
   const queueEntry = { entryId: "entry_b", track: { trackRef: "trk_B", title: "B" } };
 
   // 1. Même si capabilities.next === true, la file RMusic gagne.
@@ -119,7 +121,9 @@ async function main() {
   console.log("ALL_QUEUE_PRIORITY_REGRESSION_TESTS_OK");
 }
 
-main().catch((err) => {
-  console.error("FAIL:", err);
-  process.exit(1);
-});
+if (process.argv[1] && process.argv[1].endsWith("queue-priority.test.js")) {
+  runQueuePriorityTests().catch((err) => {
+    console.error("FAIL:", err);
+    process.exit(1);
+  });
+}

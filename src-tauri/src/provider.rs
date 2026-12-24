@@ -229,6 +229,8 @@ pub struct PlaybackStateDto {
     pub repeat: RepeatMode,
     pub queue_index: Option<usize>,
     pub queue_len: usize,
+    #[serde(default)]
+    pub ended_seq: u64,
     pub capabilities: ProviderCapabilities,
 }
 

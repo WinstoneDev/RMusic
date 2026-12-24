@@ -34,6 +34,7 @@ docs/PLAN.md (architecture, tâches), docs/DECISIONS.md (choix et raisons). Lis-
 
 ## Méthode
 - Une tâche = une branche = une petite PR, avec ses tests.
+- Un jalon ne peut être déclaré terminé que si toutes ses fonctionnalités sont accessibles depuis l'interface utilisateur, raccordées au backend, testées dans leur parcours réel et conformes aux critères d'acceptation. La création d'un module inutilisé, d'une fonction isolée ou d'une interface sans comportement opérationnel ne constitue pas une fonctionnalité livrée.
 - Code spécifique à un OS isolé dans src-tauri/src/platform/.
 - Avant de dire « terminé » : cargo fmt --check, cargo clippy --all-targets -- -D warnings, cargo test. Montre la sortie.
 - Toute fonctionnalité de lecture doit être testée depuis l'action utilisateur réelle jusqu'à l'état confirmé du lecteur. Une commande envoyée avec succès ne constitue pas une preuve de lecture.

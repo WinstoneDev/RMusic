@@ -6,6 +6,7 @@ import {
   normalizeErrorCode,
 } from "./client.js";
 import { createPlaylistsController } from "./playlists.js";
+import { createPlaybackController } from "./playback.js";
 import { createSessionQueue } from "./queue.js";
 
 const COMPACT_BREAKPOINT = 1099;
@@ -291,7 +292,6 @@ function mountStudioUi() {
   const uiState = {
     source: "home", // "home" | "history" | "youtube" | "settings"
     catalogSource: "search", // "search" | "playlist"
-    catalogSource: "search", // "search" | "playlist"
     view: "library", // "library" | "listening"
     localTracks: [],
     localQuery: "",
@@ -416,20 +416,76 @@ function mountStudioUi() {
     uiState.playlistNotice = describePlaylistsNotice(plSnap);
     renderAll(controller.getSnapshot());
   });
+  let playback = null;
   const controller = createStudioController(client, (snapshot) => {
     uiState.playlistNotice = "";
     if (!snapshot.connected) {
+      uiState.playlistsAutoLoadedForSession = false;
       uiState.catalogSource = "search";
       uiState.localTrack = null;
       uiState.localOriginLabel = "";
       uiState.view = "library";
+      if (playback) {
+        playback.reset();
+      }
       playlists.purge();
       uiState.playlistNotice = "";
       renderAll(snapshot);
       return;
     }
+    if (!uiState.playlistsAutoLoadedForSession) {
+      uiState.playlistsAutoLoadedForSession = true;
+      playlists.loadPlaylists(null);
+    }
     renderAll(snapshot);
   });
+  playback = createPlaybackController({
+    queue,
+    playlists,
+    selectTrack: (track) => controller.selectTrack(track),
+    playerControl: (action, value) => client.playerControl(action, value),
+    onTrackSelected: (track, originLabel) => {
+      uiState.localTrack = { ...track };
+      uiState.localOriginLabel = originLabel || "Depuis la file";
+      ensurePolling();
+      client.playerState().then(applyPlaybackState).catch(() => {});
+    },
+    onNotice: (message) => {
+      els.liveStatus.textContent = message;
+    },
+    onChange: () => {
+      syncTransportNextButton();
+      syncTransportPrevButton();
+    },
+  });
+
+  function syncTransportNextButton() {
+    if (!els.transportNext) {
+      return;
+    }
+    const hasNext = playback
+      ? playback.getState().hasNext
+      : playlists.peekNextCandidate() !== null;
+    els.transportNext.disabled = !hasNext;
+    els.transportNext.setAttribute(
+      "aria-label",
+      hasNext ? "Passer au titre suivant de la file" : "Aucun titre suivant dans la file"
+    );
+  }
+
+  function syncTransportPrevButton() {
+    if (!els.transportPrev) {
+      return;
+    }
+    const caps = (uiState.playback && uiState.playback.capabilities) || {};
+    const hasHistory = Boolean(playback && playback.getState().hasPrevious);
+    const canPrev = hasHistory || Boolean(caps.previous);
+    els.transportPrev.disabled = !canPrev;
+    els.transportPrev.setAttribute(
+      "aria-label",
+      canPrev ? "Titre précédent" : "Titre précédent (indisponible pour cette source)"
+    );
+  }
 
   function clearChildren(node) {
     while (node.firstChild) {
@@ -1108,6 +1164,10 @@ function mountStudioUi() {
         uiState.lyricsTrackRef = null;
         uiState.lyrics = null;
       }
+      if (prevRef !== t.trackRef) {
+        renderCatalog(controller.getSnapshot());
+        renderQueue();
+      }
     }
 
     const isPlaying = pb.status === "playing";
@@ -1156,43 +1216,31 @@ function mountStudioUi() {
       els.transportPlay.appendChild(svg);
     }
 
-    if (els.transportPrev) {
-      els.transportPrev.disabled = !caps.previous;
-      els.transportPrev.setAttribute(
-        "aria-label",
-        caps.previous ? "Titre précédent" : "Titre précédent (indisponible pour cette source)"
-      );
-    }
-    if (els.transportNext) {
-      els.transportNext.disabled = caps.next ? false : playlists.peekNextCandidate() === null;
-      els.transportNext.setAttribute(
-        "aria-label",
-        caps.next ? "Titre suivant" : "Passer manuellement au titre suivant de la file"
-      );
+    syncTransportPrevButton();
+    syncTransportNextButton();
+    if (playback) {
+      playback.handlePlaybackSnapshot(pb);
     }
     if (els.transportShuffle) {
-      els.transportShuffle.disabled = !caps.shuffle;
-      els.transportShuffle.setAttribute("aria-pressed", pb.shuffle ? "true" : "false");
+      const shuf = Boolean(playback && playback.getState().shuffle);
+      els.transportShuffle.disabled = false;
+      els.transportShuffle.setAttribute("aria-pressed", shuf ? "true" : "false");
       els.transportShuffle.setAttribute(
         "aria-label",
-        caps.shuffle
-          ? pb.shuffle ? "Désactiver la lecture aléatoire" : "Activer la lecture aléatoire"
-          : "Lecture aléatoire (indisponible pour cette source)"
+        shuf ? "Désactiver la lecture aléatoire de la file" : "Activer la lecture aléatoire de la file"
       );
     }
     if (els.transportRepeat) {
-      els.transportRepeat.disabled = !caps.repeat;
-      els.transportRepeat.setAttribute("data-repeat", pb.repeat || "off");
+      const rep = (playback && playback.getState().repeat) || "off";
+      els.transportRepeat.disabled = false;
+      els.transportRepeat.setAttribute("data-repeat", rep);
       const repeatLabel =
-        pb.repeat === "one"
+        rep === "one"
           ? "Répétition du titre activée"
-          : pb.repeat === "all"
+          : rep === "all"
             ? "Répétition de la file activée"
             : "Répétition désactivée";
-      els.transportRepeat.setAttribute(
-        "aria-label",
-        caps.repeat ? repeatLabel : "Répétition (indisponible pour cette source)"
-      );
+      els.transportRepeat.setAttribute("aria-label", repeatLabel);
     }
     if (els.transportMute) {
       els.transportMute.disabled = !caps.volume;
@@ -1841,15 +1889,21 @@ function mountStudioUi() {
             : "YouTube Music";
         const prevTrack = uiState.localTrack;
         const prevOrigin = uiState.localOriginLabel;
+        const entry = playback.ensureInQueue(track, { position: "next" });
         uiState.localTrack = { ...track };
         uiState.localOriginLabel = originLabel;
         uiState.lyricsTrackRef = null;
         uiState.lyrics = null;
         renderAll(controller.getSnapshot());
-        const res = await controller.selectTrack(track);
+        const res = await playback.selectEntry(track, {
+          entryId: entry ? entry.entryId : null,
+          originLabel,
+          recordHistory: true,
+        });
         if (res && res.ok) {
           ensurePolling();
           client.playerState().then(applyPlaybackState).catch(() => {});
+          renderQueue();
         } else if (!res || !res.dropped) {
           uiState.localTrack = prevTrack;
           uiState.localOriginLabel = prevOrigin;
@@ -1858,8 +1912,21 @@ function mountStudioUi() {
       });
       li.appendChild(mainBtn);
 
+      const playNextBtn = el("button", "track-queue-btn", "↳");
+      playNextBtn.type = "button";
+      playNextBtn.disabled = isUnavailable;
+      playNextBtn.title = "Lire ensuite";
+      playNextBtn.setAttribute("aria-label", "Lire ensuite : " + track.title);
+      playNextBtn.addEventListener("click", () => {
+        playback.playNext(track);
+        els.liveStatus.textContent = "Lire ensuite : " + track.title + ".";
+        renderQueue();
+      });
+      li.appendChild(playNextBtn);
+
       const queueBtn = el("button", "track-queue-btn", "+");
       queueBtn.type = "button";
+      queueBtn.title = "Ajouter à la fin de la file";
       queueBtn.setAttribute("data-queue-track-index", String(index));
       queueBtn.setAttribute("aria-label", "Ajouter à la file : " + track.title);
       queueBtn.addEventListener("click", () => addToQueue(track));
@@ -1905,6 +1972,11 @@ function mountStudioUi() {
   }
 
   async function handleManualNext() {
+    if (playback) {
+      await playback.advanceNext({ fromAutoEnd: false });
+      renderQueue();
+      return;
+    }
     const candidate = playlists.peekNextCandidate();
     if (!candidate) {
       els.liveStatus.textContent = "Aucun titre lisible suivant dans la file.";
@@ -1933,9 +2005,8 @@ function mountStudioUi() {
     const plSnap = playlists.getSnapshot();
     els.queueCount.textContent = String(qSnap.entries.length);
 
-    if (els.queueNextAction) {
-      els.queueNextAction.disabled = playlists.peekNextCandidate() === null;
-    }
+    syncTransportNextButton();
+    syncTransportPrevButton();
 
     if (qSnap.entries.length === 0) {
       els.queueBody.appendChild(
@@ -1960,7 +2031,9 @@ function mountStudioUi() {
     }
 
     const list = el("ol", "queue-list");
-    const nextCandidate = playlists.peekNextCandidate();
+    const nextCandidate = playback
+      ? playback.findNextCandidate({ fromAutoEnd: false })
+      : playlists.peekNextCandidate();
     let focusTarget = null;
 
     qSnap.entries.forEach((entry, index) => {
@@ -1998,6 +2071,27 @@ function mountStudioUi() {
       li.appendChild(meta);
 
       const controls = el("div", "queue-controls");
+
+      const playBtn = el("button", "btn-queue-icon", "▶");
+      playBtn.type = "button";
+      playBtn.disabled = isUnavailable;
+      playBtn.title = "Lire ce titre";
+      playBtn.setAttribute("aria-label", "Lire dans la file : " + track.title);
+      playBtn.addEventListener("click", async () => {
+        const res = await playback.selectEntry(track, {
+          entryId: entry.entryId,
+          originLabel: "Depuis la file",
+          recordHistory: true,
+        });
+        if (res && res.ok) {
+          ensurePolling();
+          client.playerState().then(applyPlaybackState).catch(() => {});
+        } else if (!res || !res.dropped) {
+          els.liveStatus.textContent = "Impossible de lancer ce titre.";
+        }
+        renderQueue();
+      });
+      controls.appendChild(playBtn);
 
       const upBtn = el("button", "btn-queue-icon", "↑");
       upBtn.type = "button";
@@ -2053,12 +2147,6 @@ function mountStudioUi() {
   }
 
   function renderAll(snapshot) {
-    if (!snapshot.connected) {
-      uiState.playlistsAutoLoadedForSession = false;
-    } else if (!uiState.playlistsAutoLoadedForSession) {
-      uiState.playlistsAutoLoadedForSession = true;
-      playlists.loadPlaylists(null);
-    }
     els.liveStatus.textContent = uiState.playlistNotice || snapshot.notice;
     renderAccount(snapshot);
     renderPlayerSlot(snapshot);
@@ -2158,32 +2246,35 @@ function mountStudioUi() {
   }
   if (els.transportPrev) {
     els.transportPrev.addEventListener("click", async () => {
-      try {
-        const pb = await client.playerControl("previous");
-        applyPlaybackState(pb);
-      } catch (_err) {
-        // Ignore
-      }
+      const caps = (uiState.playback && uiState.playback.capabilities) || {};
+      await playback.goPrevious({ capabilitiesPrevious: Boolean(caps.previous) });
     });
   }
   if (els.transportShuffle) {
-    els.transportShuffle.addEventListener("click", async () => {
-      try {
-        const pb = await client.playerControl("shuffle");
-        applyPlaybackState(pb);
-      } catch (_err) {
-        // Ignore
-      }
+    els.transportShuffle.addEventListener("click", () => {
+      const shuf = playback.toggleShuffle();
+      els.transportShuffle.setAttribute("aria-pressed", shuf ? "true" : "false");
+      els.transportShuffle.setAttribute(
+        "aria-label",
+        shuf ? "Désactiver la lecture aléatoire de la file" : "Activer la lecture aléatoire de la file"
+      );
+      els.liveStatus.textContent = shuf ? "Lecture aléatoire activée." : "Lecture aléatoire désactivée.";
+      renderQueue();
     });
   }
   if (els.transportRepeat) {
-    els.transportRepeat.addEventListener("click", async () => {
-      try {
-        const pb = await client.playerControl("repeat");
-        applyPlaybackState(pb);
-      } catch (_err) {
-        // Ignore
-      }
+    els.transportRepeat.addEventListener("click", () => {
+      const rep = playback.cycleRepeat();
+      els.transportRepeat.setAttribute("data-repeat", rep);
+      const label =
+        rep === "one"
+          ? "Répétition du titre activée."
+          : rep === "all"
+            ? "Répétition de la file activée."
+            : "Répétition désactivée.";
+      els.transportRepeat.setAttribute("aria-label", label);
+      els.liveStatus.textContent = label;
+      renderQueue();
     });
   }
   if (els.transportMute) {
