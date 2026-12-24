@@ -2067,11 +2067,75 @@
   margin-bottom: 1.5rem;
 }
 
+.home-section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  margin-bottom: 0.75rem;
+}
+
+.home-section-head .home-section-title {
+  margin-bottom: 0;
+}
+
 .home-section-title {
   margin: 0 0 0.75rem;
   font-size: 0.95rem;
   font-weight: 600;
   color: rgba(255, 245, 246, 0.92);
+}
+
+.home-section-link {
+  border: 0;
+  background: transparent;
+  color: rgba(255, 210, 214, 0.85);
+  font-size: 0.8rem;
+  font-weight: 600;
+  padding: 0.25rem 0.45rem;
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.home-section-link:hover {
+  background: rgba(255, 255, 255, 0.08);
+  color: #ffffff;
+}
+
+.library-tabs-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  margin-bottom: 0.9rem;
+  flex-wrap: wrap;
+}
+
+.library-tabs {
+  display: inline-flex;
+  gap: 0.4rem;
+}
+
+.library-tab {
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.04);
+  color: rgba(255, 232, 234, 0.8);
+  font-size: 0.82rem;
+  font-weight: 600;
+  padding: 0.4rem 0.85rem;
+  border-radius: 999px;
+  cursor: pointer;
+  transition: background-color 140ms ease, border-color 140ms ease;
+}
+
+.library-tab[aria-selected="true"] {
+  background: rgba(255, 255, 255, 0.16);
+  border-color: rgba(255, 195, 198, 0.42);
+  color: #ffffff;
+}
+
+.library-tab:hover {
+  background: rgba(255, 255, 255, 0.1);
 }
 
 .home-grid {

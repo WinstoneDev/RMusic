@@ -1,5 +1,19 @@
 # Journal des changements
 
+## 0.4.2 — Accueil dynamique & Bibliothèque complète (Historique / Favoris)
+- L’accueil affiche désormais les véritables **écoutes récentes qualifiées** (`libraryStore.getRecent()`) avec pochettes et reprise en file RMusic au lieu de l’ancien `uiState.localHistory`.
+- Ajout des onglets accessibles **`Historique`** et **`Favoris`** dans la vue Bibliothèque (`ui/app.js`, `ui/styles.css`) pour consulter l’intégralité des favoris (non limités aux 6 de l’accueil) et des écoutes avec **dates formatées** (`playedAt` / `addedAt`), lien fiche artiste, action **Lire ensuite** (`↳`) et bouton **Vider l’historique**.
+- Liens `Voir tout` sur les sections `Vos favoris` et `Récemment écoutés` de l’accueil.
+
+## 0.4.1 — Identité stable `trackId`, écoutes qualifiées & reprise de session
+- Ajout d’une identité musicale stable et opaque `trackId` (SHA-256 tronqué `yt_<32 hex>`, `loc_<track_ref>`) dans Rust (`api.rs`, `commands.rs`, `provider.rs`, `local_library.rs`, `ytm_session.rs`) sans jamais exposer le `video_id` brut au Studio.
+- Dédoublonnage des favoris et de l’historique basé sur `trackId` (avec repli `trackRef`) dans `ui/history.js`.
+- Qualification réelle des écoutes dans `ui/playback.js` (30 s ou 50 % pour les titres `< 60 s`, ignorant clic simple, pause, saut `seek > 5 s` et autre piste) ; suppression de l’enregistrement immédiat dans `onTrackSelected`.
+- Permutation aléatoire **Fisher-Yates** stable (aperçu constant, respect de `playNext`, fin en `repeat=off`, nouveau mélange en `repeat=all`).
+- Corrélation stricte des fins naturelles de piste via `ended_track_id` et `ended_cause` (`"natural"`).
+- Reprise de session persistante (`saveSession` / `loadSession` / `clearSession` dans `ui/history.js`) sans lecture automatique ni jeton OAuth.
+- Correction de relecture : `prevTrackId` dans `ui/app.js` n’est repris que si le snapshot correspond au même morceau.
+
 ## 0.3.0.0 — Première bêta locale cohérente (Jalons 1 à 7)
 - Consolidation de la feuille de route issue de l’audit (`d605a7f`) : CI verte (`rustfmt`), décisions `D19`/`D20` (`1A, 2A, 3B`), `docs/ROADMAP.md`, recentrage sur `Accueil`, retrait de `Musique locale` et de la qualité audio simulée, chargement automatique des playlists, priorité de la file RMusic (`handleManualNext`), erreurs `player_control` honnêtes, nouvel `Accueil` musical et module `TheAudioDB` lecture seule (`src-tauri/src/metadata.rs`).
 - Packaging et vérification Windows MSIX **`0.3.0.0`**.

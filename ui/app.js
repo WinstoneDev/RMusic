@@ -292,6 +292,7 @@ function mountStudioUi() {
 
   const uiState = {
     source: "home", // "home" | "history" | "youtube" | "settings"
+    historyTab: "recent", // "recent" | "favorites"
     catalogSource: "search", // "search" | "playlist"
     view: "library", // "library" | "listening"
     localTracks: [],
@@ -1466,7 +1467,20 @@ function mountStudioUi() {
 
     if (favTracks.length > 0) {
       const favSection = el("section", "home-section");
-      favSection.appendChild(el("h3", "home-section-title", "Vos favoris"));
+      const favHeader = el("div", "home-section-head");
+      favHeader.appendChild(el("h3", "home-section-title", "Vos favoris"));
+      if (favTracks.length > 6) {
+        const moreFavBtn = el("button", "home-section-link", "Voir tout (" + favTracks.length + ")");
+        moreFavBtn.type = "button";
+        moreFavBtn.addEventListener("click", () => {
+          uiState.source = "history";
+          uiState.historyTab = "favorites";
+          syncSourceNav();
+          renderCatalog(controller.getSnapshot());
+        });
+        favHeader.appendChild(moreFavBtn);
+      }
+      favSection.appendChild(favHeader);
       const favList = el("ul", "catalog-list");
       favTracks.slice(0, 6).forEach((fav, idx) => {
         const li = el("li", "track-row");
@@ -1534,26 +1548,44 @@ function mountStudioUi() {
       els.catalogBody.appendChild(section);
     }
 
-    if (uiState.localHistory.length > 0) {
+    if (recentTracks.length > 0) {
       const section = el("section", "home-section");
-      section.appendChild(el("h3", "home-section-title", "Récemment écoutés"));
+      const recHeader = el("div", "home-section-head");
+      recHeader.appendChild(el("h3", "home-section-title", "Récemment écoutés"));
+      if (recentTracks.length > 8) {
+        const moreRecBtn = el("button", "home-section-link", "Voir tout");
+        moreRecBtn.type = "button";
+        moreRecBtn.addEventListener("click", () => {
+          uiState.source = "history";
+          uiState.historyTab = "recent";
+          syncSourceNav();
+          renderCatalog(controller.getSnapshot());
+        });
+        recHeader.appendChild(moreRecBtn);
+      }
+      section.appendChild(recHeader);
       const grid = el("div", "home-grid");
-      uiState.localHistory.slice(0, 8).forEach((entry) => {
+      recentTracks.slice(0, 8).forEach((entry) => {
         const card = el("button", "home-card");
         card.type = "button";
-        const placeholder = el("span", "home-card-placeholder");
-        placeholder.appendChild(createPlaylistIcon());
-        card.appendChild(placeholder);
-        card.appendChild(el("span", "home-card-title", entry.title));
-        card.appendChild(el("span", "home-card-sub", entry.artist || entry.album || "Récemment écouté"));
-        card.addEventListener("click", () => {
-          playLocalTrack({
-            trackRef: entry.trackRef,
-            title: entry.title,
-            artist: entry.artist || "",
-            album: entry.album || "",
-            availability: "candidate",
+        const thumb = createThumb(entry.thumbnail, "thumb-home-card");
+        if (thumb) {
+          card.appendChild(thumb);
+        } else {
+          const placeholder = el("span", "home-card-placeholder");
+          placeholder.appendChild(createPlaylistIcon());
+          card.appendChild(placeholder);
+        }
+        card.appendChild(el("span", "home-card-title", entry.title || "Titre"));
+        card.appendChild(el("span", "home-card-sub", entry.artist || entry.channel || entry.album || "Écoute récente"));
+        card.addEventListener("click", async () => {
+          const qEntry = playback.ensureInQueue(entry, { position: "next" });
+          await playback.selectEntry(entry, {
+            entryId: qEntry ? qEntry.entryId : null,
+            originLabel: "Historique",
+            recordHistory: true,
           });
+          renderQueue();
         });
         grid.appendChild(card);
       });
@@ -1774,27 +1806,90 @@ function mountStudioUi() {
     els.catalogBody.appendChild(list);
   }
 
+  function formatRelativeDate(ts) {
+    if (!Number.isFinite(ts) || ts <= 0) {
+      return "";
+    }
+    const diffMs = Math.max(0, Date.now() - ts);
+    const mins = Math.floor(diffMs / 60_000);
+    if (mins < 1) return "À l’instant";
+    if (mins < 60) return "Il y a " + mins + " min";
+    const hours = Math.floor(mins / 60);
+    if (hours < 24) return "Il y a " + hours + " h";
+    const days = Math.floor(hours / 24);
+    if (days === 1) return "Hier";
+    try {
+      return new Date(ts).toLocaleDateString("fr-FR");
+    } catch (_err) {
+      return "";
+    }
+  }
+
   function renderHistoryCatalog() {
     clearChildren(els.catalogBody);
-    els.catalogHeading.textContent = "Historique d’écoute";
+    const isFavTab = uiState.historyTab === "favorites";
+    els.catalogHeading.textContent = isFavTab ? "Favoris" : "Historique d’écoute";
     const recent = libraryStore.getRecent();
-    els.catalogCount.textContent = String(recent.length);
+    const favs = libraryStore.getFavorites();
+    const items = isFavTab ? favs : recent;
+    els.catalogCount.textContent = String(items.length);
     if (els.catalogQueueAll) {
       els.catalogQueueAll.hidden = true;
     }
-    if (recent.length === 0) {
+
+    const bar = el("div", "library-tabs-bar");
+    const tabs = el("div", "library-tabs");
+    tabs.setAttribute("role", "tablist");
+    tabs.setAttribute("aria-label", "Sections de la bibliothèque");
+
+    const recentTab = el("button", "library-tab", "Historique (" + recent.length + ")");
+    recentTab.type = "button";
+    recentTab.setAttribute("role", "tab");
+    recentTab.setAttribute("aria-selected", isFavTab ? "false" : "true");
+    recentTab.addEventListener("click", () => {
+      uiState.historyTab = "recent";
+      renderHistoryCatalog();
+    });
+    const favTab = el("button", "library-tab", "Favoris (" + favs.length + ")");
+    favTab.type = "button";
+    favTab.setAttribute("role", "tab");
+    favTab.setAttribute("aria-selected", isFavTab ? "true" : "false");
+    favTab.addEventListener("click", () => {
+      uiState.historyTab = "favorites";
+      renderHistoryCatalog();
+    });
+    tabs.appendChild(recentTab);
+    tabs.appendChild(favTab);
+    bar.appendChild(tabs);
+
+    if (!isFavTab && recent.length > 0) {
+      const clearBtn = el("button", "home-section-link", "Vider l’historique");
+      clearBtn.type = "button";
+      clearBtn.addEventListener("click", () => {
+        libraryStore.clearHistory();
+        els.liveStatus.textContent = "Historique d’écoute effacé.";
+        renderHistoryCatalog();
+      });
+      bar.appendChild(clearBtn);
+    }
+    els.catalogBody.appendChild(bar);
+
+    if (items.length === 0) {
       els.catalogBody.appendChild(
         createStateCard(
-          "Aucun historique",
-          "Les titres que vous écoutez dans RMusic apparaîtront ici.",
+          isFavTab ? "Aucun favori" : "Aucun historique",
+          isFavTab
+            ? "Ajoutez des titres avec le cœur pour les retrouver ici."
+            : "Les titres écoutés au moins 30 secondes dans RMusic apparaîtront ici.",
           null,
           null
         )
       );
       return;
     }
+
     const list = el("ul", "catalog-list");
-    recent.forEach((entry, index) => {
+    items.forEach((entry, index) => {
       const li = el("li", "track-row");
       const mainBtn = el("button", "track-main");
       mainBtn.type = "button";
@@ -1803,19 +1898,42 @@ function mountStudioUi() {
       if (thumb) mainBtn.appendChild(thumb);
       const meta = el("span", "track-meta");
       meta.appendChild(el("span", "track-title", entry.title || "Titre"));
-      const sub = [entry.artist || entry.channel || "Artiste inconnu", entry.album].filter(Boolean).join(" · ");
+      const artistLabel = entry.artist || entry.channel || "Artiste inconnu";
+      const dateLabel = formatRelativeDate(isFavTab ? entry.addedAt : entry.playedAt);
+      const sub = [artistLabel, entry.album, dateLabel].filter(Boolean).join(" · ");
       meta.appendChild(el("span", "track-sub", sub));
       mainBtn.appendChild(meta);
       mainBtn.addEventListener("click", async () => {
         const qEntry = playback.ensureInQueue(entry, { position: "next" });
         await playback.selectEntry(entry, {
           entryId: qEntry ? qEntry.entryId : null,
-          originLabel: "Historique",
+          originLabel: isFavTab ? "Favoris" : "Historique",
           recordHistory: true,
         });
         renderQueue();
       });
       li.appendChild(mainBtn);
+
+      if (artistLabel && artistLabel !== "Artiste inconnu") {
+        const artistBtn = el("button", "track-queue-btn", "♪");
+        artistBtn.type = "button";
+        artistBtn.title = "Fiche artiste : " + artistLabel;
+        artistBtn.setAttribute("aria-label", "Voir la fiche artiste : " + artistLabel);
+        artistBtn.addEventListener("click", () => openArtist(artistLabel));
+        li.appendChild(artistBtn);
+      }
+
+      const playNextBtn = el("button", "track-queue-btn", "↳");
+      playNextBtn.type = "button";
+      playNextBtn.title = "Lire ensuite";
+      playNextBtn.setAttribute("aria-label", "Lire ensuite : " + (entry.title || "Titre"));
+      playNextBtn.addEventListener("click", () => {
+        playback.playNext(entry);
+        els.liveStatus.textContent = "Placé ensuite dans la file : " + (entry.title || "Titre") + ".";
+        renderQueue();
+      });
+      li.appendChild(playNextBtn);
+
       const isFav = libraryStore.isFavorite(entry);
       const favBtn = el("button", "track-queue-btn", isFav ? "♥" : "♡");
       favBtn.type = "button";
