@@ -50,31 +50,17 @@ impl WindowsMediaControls {
 }
 
 #[cfg(target_os = "windows")]
-pub(crate) use windows::cred_store::{
-    delete_refresh_token, load_refresh_token, save_refresh_token,
-};
+pub(crate) use windows::cred_store::forget_google_authorization;
 
 #[cfg(not(target_os = "windows"))]
-pub(crate) fn save_refresh_token(_token: &str) -> Result<(), ()> {
-    Err(())
-}
-
-#[cfg(not(target_os = "windows"))]
-pub(crate) fn load_refresh_token() -> Option<String> {
-    None
-}
-
-#[cfg(not(target_os = "windows"))]
-pub(crate) fn delete_refresh_token() -> Result<(), ()> {
-    Ok(())
-}
+pub(crate) fn forget_google_authorization() {}
 
 #[cfg(target_os = "windows")]
 pub(crate) use windows::open_system_browser;
 
 #[cfg(not(target_os = "windows"))]
-pub(crate) fn open_system_browser(_url: &url::Url) -> Result<(), crate::auth::AuthError> {
-    Err(crate::auth::AuthError::Io)
+pub(crate) fn open_system_browser(_url: &url::Url) -> Result<(), ()> {
+    Err(())
 }
 
 #[cfg(not(target_os = "windows"))]

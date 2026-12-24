@@ -1,22 +1,21 @@
 pub mod api;
 pub mod artist_credits;
 pub mod audio_engine;
-pub mod auth;
+pub mod catalog;
 pub mod commands;
 pub mod https;
+pub mod innertube;
 pub mod local_commands;
 pub mod local_library;
 pub mod lyrics;
 pub mod metadata;
 pub mod musicbrainz;
 pub mod navigation;
-mod oauth;
 mod platform;
 pub mod player;
 pub mod provider;
+pub mod stream_source;
 pub mod window;
-pub mod youtube_library;
-pub mod youtube_ratings;
 pub mod ytm;
 pub mod ytm_session;
 
@@ -37,17 +36,8 @@ pub fn run() {
         .manage(ytm_session::YtmSession::new())
         .manage(metadata::TheAudioDbClient::new())
         .invoke_handler(tauri::generate_handler![
-            commands::connect,
-            commands::restore_session,
-            commands::disconnect,
             commands::search,
-            commands::playlists,
-            commands::tracks,
-            commands::liked_videos,
-            commands::subscriptions,
             commands::music_trends,
-            commands::track_rating,
-            commands::set_track_rating,
             commands::select,
             commands::open_official_link,
             commands::resize_player,
@@ -72,6 +62,8 @@ pub fn run() {
             local_commands::player_resume_state,
         ])
         .setup(|app| {
+            // D25 : efface l'autorisation Google laissée par une ancienne version.
+            platform::forget_google_authorization();
             let studio = window::open_studio(app.handle())?;
             let _ = studio.show();
             let _ = studio.set_focus();
@@ -97,7 +89,6 @@ pub fn run() {
                             .state::<ytm_session::YtmSession>()
                             .destroy(window.app_handle());
                         player::close_studio_player(window.app_handle());
-                        let _ = window.state::<commands::StudioState>().shutdown();
                     }
                     tauri::WindowEvent::Resized(_) if window.is_minimized().unwrap_or(false) => {
                         // Background playback remains active for both local audio and the hidden YouTube Music session.
@@ -121,7 +112,6 @@ pub fn run() {
                 handle.state::<local_commands::LocalAudioState>().shutdown();
                 handle.state::<ytm_session::YtmSession>().destroy(handle);
                 player::close_studio_player(handle);
-                let _ = handle.state::<commands::StudioState>().shutdown();
             }
         }),
         Err(_) => {

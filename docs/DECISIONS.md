@@ -153,6 +153,8 @@ J1 utilise uniquement les outils Google manipulés par le testeur et une lecture
 
 ## D14 · Autorisation OAuth accordée pour la lecture seule
 
+> **Remplacée par [D25](#d25) (24 décembre 2026).** Texte conservé pour l’historique.
+
 Le responsable autorise le jeton d’accès applicatif en mémoire uniquement. Cet accord lève le préalable documentaire de T06. Il ne vaut ni validation de J1 ni consentement Google des utilisateurs.
 
 Après T05 favorable, [OAuth Desktop](https://developers.google.com/identity/protocols/oauth2/native-app) dans le navigateur système avec la seule portée `https://www.googleapis.com/auth/youtube.readonly`. Respecter [AGENTS.md](../AGENTS.md). Le client Rust limite les lectures aux trois méthodes de D13. Garder les données temporaires du flux en mémoire, ne jamais journaliser la réponse OAuth. Ne communiquer le jeton d’accès qu’à l’API officielle par en-tête HTTPS. Aucune transmission au lecteur ou à l’interface.
@@ -252,6 +254,8 @@ L’ouverture dans une WebView, un secret intégré au binaire et le renouvellem
 <a id="d21"></a>
 ## D21 · Portée optionnelle `youtube.force-ssl` pour les likes (`videos.rate`)
 
+> **Remplacée par [D25](#d25) (24 décembre 2026).** Texte conservé pour l’historique.
+
 > **Mise à jour (24 décembre 2026 — accord explicite du responsable)** : le responsable autorise l’activation du profil `OptInLikesWrite` (`youtube.force-ssl`) pour permettre l’écriture des likes YouTube (`videos.rate`), **strictement limitée à `like` et `none`** (jamais `dislike` ni aucune autre écriture). La portée par défaut reste `youtube.readonly` tant qu’une nouvelle autorisation explicite n’est pas accordée.
 
 - **Profil optionnel isolé** : `src-tauri/src/auth.rs` définit `AuthScopeProfile::OptInLikesWrite` (`youtube.force-ssl`) et `AccessToken::can_write_ratings()`.
@@ -261,6 +265,8 @@ L’ouverture dans une WebView, un secret intégré au binaire et le renouvellem
 
 <a id="d23"></a>
 ## D23 · Session OAuth persistante via le coffre natif OS *(amende D14)*
+
+> **Remplacée par [D25](#d25) (24 décembre 2026).** Texte conservé pour l’historique.
 
 > **Décision explicite du responsable (24 décembre 2026)** : l’utilisateur reste connecté entre deux ouvertures/fermetures de RMusic tant qu’il ne clique pas explicitement sur **Se déconnecter** (ou que Google ne révoque pas l’autorisation).
 
@@ -280,3 +286,25 @@ Conformément à [D20](#d20) et au cahier des charges (`02-GOOGLE.md`, `R41`), l
 - **Contrôle de build** : aucune version de diffusion publique (`1.0.0`) ne peut être publiée tant que `R41` reste bloqué sur `D19`.
 2. **2A — Recentrage hors audio local** : la page Musique locale et les imports de fichiers/dossiers sont retirés de l’expérience principale (Jalon 2). Le moteur audio local reste temporairement gelé dans Git.
 3. **3B — Règle OAuth [D14](#d14) différée** : le jeton `youtube.readonly` reste strictement en mémoire Rust pour l’instant. La distinction UX entre autorisation API et session du site sera clarifiée au Jalon 3, et toute évolution de la persistance OAuth fera l’objet d’une décision explicite ultérieure.
+
+<a id="d24"></a>
+## D24 · Lecture directe des flux publics dans le moteur Rust *(remplace D19, D20 point 1 et D22 pour la lecture)*
+
+> **Décision explicite du responsable (24 décembre 2026)** : RMusic se rapproche de projets libres non affiliés à Google comme Sonara-Music. L’interdiction d’extraire les flux YouTube est levée pour la **lecture seulement**.
+
+- **Fonctionnement** : `src-tauri/src/innertube.rs` demande anonymement les flux audio d’un titre à `www.youtube.com`, puis `src-tauri/src/stream_source.rs` les lit par blocs depuis `*.googlevideo.com` et `src-tauri/src/audio_engine.rs` les décode. Le même moteur sert l’audio local et YouTube.
+- **Limites conservées** : aucun téléchargement ni cache disque, aucun contournement de DRM, de Premium, d’âge ou de contrôle anti-robot, aucun cookie ni jeton Google utilisé pour la lecture. Seul l’identifiant de visite anonyme remis par YouTube est gardé en mémoire. L’adresse du flux ne passe ni par l’IPC ni par les journaux.
+- **Risque accepté** : cet usage n’est pas officiel et contrevient aux conditions d’utilisation de YouTube. Il peut cesser de fonctionner sans préavis, entraîner un blocage temporaire de l’adresse IP ou une demande de retrait du dépôt.
+- **Licence** : Sonara-Music est sous GPL-3.0 et RMusic sous MIT. On s’en inspire sans copier son code.
+- **Transition** : le catalogue est couvert par [D25](#d25). L’ancien lecteur officiel et la WebView `ytm-player` ne sont plus utilisés pour lire un titre et seront retirés une fois ce parcours validé.
+
+<a id="d25"></a>
+## D25 · Catalogue public sans compte, fin de l’API Google *(remplace D14, D21 et D23)*
+
+> **Décision explicite du responsable (24 décembre 2026)** : le projet Google Cloud est supprimé. RMusic n’utilise plus YouTube Data API, OAuth ni aucun compte Google.
+
+- **Fonctionnement** : `src-tauri/src/catalog.rs` interroge anonymement `music.youtube.com` pour la recherche et les tendances. Aucun compte, clé personnelle, cookie ni jeton.
+- **Retiré** : connexion Google, playlists, abonnements et likes YouTube. Les favoris, playlists et l’historique propres à RMusic restent locaux.
+- **Nettoyage** : au démarrage, RMusic efface l’autorisation que ses anciennes versions avaient placée dans le Gestionnaire d’identifiants Windows (`RMusic/google_oauth_refresh_v1`).
+- **Références** : `trackRef` est une empreinte stable de l’identifiant du titre. La correspondance n’est gardée qu’en mémoire : après un redémarrage, un favori doit réapparaître dans une recherche ou les tendances avant d’être lisible. Une bibliothèque durable lèvera cette limite.
+- **Risque accepté** : le même que [D24](#d24). L’absence de compte évite une sanction sur un compte Google relié à l’application, pas le caractère non officiel de l’usage.

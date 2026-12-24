@@ -356,126 +356,6 @@
     flex-shrink: 0;
   }
 
-  /* Playlists */
-  .side-panel-body {
-    padding: 4px 10px 12px;
-  }
-
-  .playlist-list {
-    display: flex;
-    flex-direction: column;
-    gap: 2px;
-  }
-
-  .playlist-btn {
-    width: 100%;
-    min-height: 40px;
-    padding: 7px 10px;
-    border: 0;
-    border-radius: var(--r-row);
-    background: transparent;
-    color: var(--ink);
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    text-align: left;
-    cursor: pointer;
-    transition: background-color var(--t-hover), transform var(--t-press);
-  }
-
-  .playlist-btn:hover {
-    background: var(--row-hover);
-  }
-
-  .playlist-btn:active {
-    transform: scale(0.98);
-  }
-
-  .playlist-btn[aria-current="true"] {
-    background: var(--nav-active);
-    color: var(--ink);
-    font-weight: 600;
-  }
-
-  .playlist-btn[aria-current="true"] .playlist-icon {
-    color: var(--accent);
-  }
-
-  .playlist-icon {
-    flex-shrink: 0;
-    color: var(--ink-muted);
-  }
-
-  .playlist-title {
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-    font-size: var(--ui-size);
-  }
-
-  .session-hint {
-    margin: 14px 10px 4px;
-    font-size: 12px;
-    line-height: 1.4;
-    color: var(--ink-muted);
-  }
-
-  /* Pied de compte */
-  .account-footer {
-    margin-top: auto;
-    padding: 14px 18px 18px;
-    border-top: 1px solid var(--divider);
-    display: flex;
-    align-items: center;
-    gap: 12px;
-    flex-shrink: 0;
-  }
-
-  .account-avatar {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    width: 28px;
-    height: 28px;
-    color: var(--ink-muted);
-    flex-shrink: 0;
-  }
-
-  .account-meta {
-    display: flex;
-    flex-direction: column;
-    align-items: flex-start;
-    gap: 2px;
-    min-width: 0;
-  }
-
-  .account-badge {
-    font-size: 13px;
-    font-weight: 600;
-    color: var(--ink);
-  }
-
-  .btn-account {
-    padding: 0;
-    border: 0;
-    background: transparent;
-    color: var(--accent);
-    font-size: 13px;
-    font-weight: 500;
-    cursor: pointer;
-    text-align: left;
-    transition: color var(--t-hover), transform var(--t-press);
-  }
-
-  .btn-account:hover {
-    color: var(--accent-soft);
-  }
-
-  .btn-account:active {
-    transform: scale(0.98);
-  }
-
   /* Barre supérieure Bibliothèque */
   .library-topbar {
     display: grid;
@@ -1894,10 +1774,6 @@
       padding-top: 14px;
     }
 
-    .account-footer {
-      padding: 10px 12px 12px;
-    }
-
     .app-shell[data-view="listening"] .transport-center,
     .app-shell[data-view="listening"] .transport-progress-row {
       max-width: 478px;
@@ -1948,7 +1824,6 @@
     }
 
     .track-row[data-active="true"],
-    .playlist-btn[aria-current="true"],
     .queue-row[data-current="true"] {
       outline: 2px solid Highlight;
       outline-offset: -2px;

@@ -8,7 +8,6 @@ function entryKey(entry) {
     entry.historyTab || "",
     entry.activePersonalPlaylistId || "",
     entry.artistQuery || "",
-    entry.catalogSource || "",
   ].join("|");
 }
 
@@ -18,7 +17,6 @@ function cloneEntry(entry) {
     historyTab: entry.historyTab || "recent",
     activePersonalPlaylistId: entry.activePersonalPlaylistId || null,
     artistQuery: entry.artistQuery || "",
-    catalogSource: entry.catalogSource || "search",
     libraryFilter: entry.libraryFilter || "",
     scrollTop: typeof entry.scrollTop === "number" && entry.scrollTop >= 0 ? entry.scrollTop : 0,
   };

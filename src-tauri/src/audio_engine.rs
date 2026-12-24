@@ -3,7 +3,10 @@
 //! Uses `symphonia` 0.6 (+ `symphonia-opus` for RFC 6716/7845 Opus decoding)
 //! and `cpal` 0.18 for cross-platform real-time audio output.
 
-use crate::provider::PlaybackStatus;
+use crate::{
+    provider::PlaybackStatus,
+    stream_source::{StreamHandle, StreamSource},
+};
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use std::{
     collections::VecDeque,
@@ -26,7 +29,7 @@ use symphonia::{
         common::Tier,
         errors::Error as SymphoniaError,
         formats::{probe::Hint, FormatOptions, FormatReader, SeekMode, SeekTo, TrackType},
-        io::MediaSourceStream,
+        io::{MediaSource, MediaSourceStream},
         meta::MetadataOptions,
         units::{Time, Timestamp},
     },
@@ -35,9 +38,19 @@ use symphonia::{
 
 const MAX_RING_SAMPLES: usize = 48_000 * 4;
 
+/// Origine des octets audio à décoder.
+enum AudioInput {
+    File(PathBuf),
+    Stream {
+        source: StreamSource,
+        handle: StreamHandle,
+        extension: &'static str,
+    },
+}
+
 enum EngineCommand {
     Load {
-        path: PathBuf,
+        input: AudioInput,
         start_ms: u64,
         autoplay: bool,
     },
@@ -62,6 +75,10 @@ struct EngineShared {
     muted: AtomicBool,
     ended_seq: AtomicU64,
     error: Mutex<Option<String>>,
+    /// Flux réseau courant, interrompu dès qu'il est remplacé ou arrêté.
+    stream: Mutex<Option<StreamHandle>>,
+    /// Silence immédiat en pause, sans perdre les échantillons déjà décodés.
+    output_paused: AtomicBool,
     pcm: Mutex<VecDeque<f32>>,
     output_sample_rate: AtomicU64,
     output_channels: AtomicU64,
@@ -84,6 +101,8 @@ impl AudioEngine {
             muted: AtomicBool::new(false),
             ended_seq: AtomicU64::new(0),
             error: Mutex::new(None),
+            stream: Mutex::new(None),
+            output_paused: AtomicBool::new(false),
             pcm: Mutex::new(VecDeque::with_capacity(MAX_RING_SAMPLES)),
             output_sample_rate: AtomicU64::new(48_000),
             output_channels: AtomicU64::new(2),
@@ -98,23 +117,62 @@ impl AudioEngine {
     }
 
     pub fn load(&self, path: PathBuf, start_ms: u64, autoplay: bool) {
+        self.send_load(AudioInput::File(path), None, start_ms, autoplay);
+    }
+
+    /// Joue un flux réseau. `extension` sert d'indice au démultiplexeur.
+    pub fn load_stream(
+        &self,
+        source: StreamSource,
+        handle: StreamHandle,
+        extension: &'static str,
+        start_ms: u64,
+        autoplay: bool,
+    ) {
+        let input = AudioInput::Stream {
+            source,
+            handle: handle.clone(),
+            extension,
+        };
+        self.send_load(input, Some(handle), start_ms, autoplay);
+    }
+
+    fn send_load(
+        &self,
+        input: AudioInput,
+        handle: Option<StreamHandle>,
+        start_ms: u64,
+        autoplay: bool,
+    ) {
+        self.replace_stream(handle);
         self.set_status(PlaybackStatus::Loading);
         let _ = self.tx.send(EngineCommand::Load {
-            path,
+            input,
             start_ms,
             autoplay,
         });
     }
 
+    fn replace_stream(&self, next: Option<StreamHandle>) {
+        if let Ok(mut current) = self.shared.stream.lock() {
+            if let Some(previous) = std::mem::replace(&mut *current, next) {
+                previous.cancel();
+            }
+        }
+    }
+
     pub fn play(&self) {
+        self.shared.output_paused.store(false, Ordering::Relaxed);
         let _ = self.tx.send(EngineCommand::Play);
     }
 
     pub fn pause(&self) {
+        self.shared.output_paused.store(true, Ordering::Relaxed);
         let _ = self.tx.send(EngineCommand::Pause);
     }
 
     pub fn stop(&self) {
+        self.replace_stream(None);
         let _ = self.tx.send(EngineCommand::Stop);
     }
 
@@ -166,6 +224,7 @@ impl AudioEngine {
     }
 
     pub fn shutdown(&self) {
+        self.replace_stream(None);
         let _ = self.tx.send(EngineCommand::Shutdown);
     }
 
@@ -184,6 +243,14 @@ struct ActiveDecoder {
     time_base: Option<symphonia::core::units::TimeBase>,
     resample_pos: f64,
     pending_frames: Vec<f32>,
+    stream: Option<StreamHandle>,
+}
+
+enum DecodeStep {
+    Continue,
+    Ended,
+    /// Coupure du flux : ce n'est pas une fin de titre.
+    Failed,
 }
 
 fn build_codec_registry() -> CodecRegistry {
@@ -193,13 +260,42 @@ fn build_codec_registry() -> CodecRegistry {
     registry
 }
 
-fn open_decoder(path: &PathBuf) -> Result<ActiveDecoder, String> {
-    let file = File::open(path).map_err(|_| "Fichier audio inaccessible.".to_string())?;
-    let mss = MediaSourceStream::new(Box::new(file), Default::default());
+fn open_decoder(input: AudioInput) -> Result<ActiveDecoder, String> {
+    match input {
+        AudioInput::File(path) => {
+            let file = File::open(&path).map_err(|_| "Fichier audio inaccessible.".to_string())?;
+            let extension = path
+                .extension()
+                .and_then(|e| e.to_str())
+                .map(str::to_ascii_lowercase);
+            open_source(Box::new(file), extension.as_deref(), None)
+        }
+        AudioInput::Stream {
+            source,
+            handle,
+            extension,
+        } => open_source(Box::new(source), Some(extension), Some(handle.clone()))
+            .map_err(|_| stream_error_code(&handle)),
+    }
+}
+
+fn stream_error_code(handle: &StreamHandle) -> String {
+    handle
+        .error()
+        .map_or("player", |error| error.as_code())
+        .to_owned()
+}
+
+fn open_source(
+    source: Box<dyn MediaSource>,
+    extension: Option<&str>,
+    stream: Option<StreamHandle>,
+) -> Result<ActiveDecoder, String> {
+    let mss = MediaSourceStream::new(source, Default::default());
 
     let mut hint = Hint::new();
-    if let Some(ext) = path.extension().and_then(|e| e.to_str()) {
-        hint.with_extension(&ext.to_ascii_lowercase());
+    if let Some(ext) = extension {
+        hint.with_extension(ext);
     }
 
     let format = default::get_probe()
@@ -245,6 +341,7 @@ fn open_decoder(path: &PathBuf) -> Result<ActiveDecoder, String> {
         time_base,
         resample_pos: 0.0,
         pending_frames: Vec::new(),
+        stream,
     })
 }
 
@@ -268,6 +365,10 @@ fn start_output_stream(shared: Arc<EngineShared>) -> Option<cpal::Stream> {
         .build_output_stream(
             stream_config,
             move |data: &mut [f32], _| {
+                if pcm_ref.output_paused.load(Ordering::Relaxed) {
+                    data.fill(0.0);
+                    return;
+                }
                 let muted = pcm_ref.muted.load(Ordering::Relaxed);
                 let vol = if muted {
                     0.0
@@ -333,23 +434,25 @@ fn seek_decoder(active: &mut ActiveDecoder, ms: u64, shared: &EngineShared) {
     }
 }
 
-fn decode_step(active: &mut ActiveDecoder, shared: &EngineShared) -> bool {
+fn decode_step(active: &mut ActiveDecoder, shared: &EngineShared) -> DecodeStep {
     let queued = shared.pcm.lock().map(|q| q.len()).unwrap_or(0);
     if queued > MAX_RING_SAMPLES / 2 {
-        return false;
+        return DecodeStep::Continue;
     }
 
     let packet = match active.format.next_packet() {
         Ok(Some(pkt)) => pkt,
-        Ok(None) => return true,
-        Err(SymphoniaError::IoError(err)) if err.kind() == std::io::ErrorKind::UnexpectedEof => {
-            return true;
+        Ok(None) => return DecodeStep::Ended,
+        Err(SymphoniaError::IoError(err))
+            if active.stream.is_some() && err.kind() != std::io::ErrorKind::UnexpectedEof =>
+        {
+            return DecodeStep::Failed;
         }
-        Err(_) => return true,
+        Err(_) => return DecodeStep::Ended,
     };
 
     if packet.track_id != active.track_id {
-        return false;
+        return DecodeStep::Continue;
     }
 
     if let Some(tb) = active.time_base {
@@ -361,8 +464,8 @@ fn decode_step(active: &mut ActiveDecoder, shared: &EngineShared) -> bool {
 
     let decoded = match active.decoder.decode(&packet) {
         Ok(buf) => buf,
-        Err(SymphoniaError::DecodeError(_)) => return false,
-        Err(_) => return true,
+        Err(SymphoniaError::DecodeError(_)) => return DecodeStep::Continue,
+        Err(_) => return DecodeStep::Ended,
     };
 
     let spec = decoded.spec().clone();
@@ -377,7 +480,7 @@ fn decode_step(active: &mut ActiveDecoder, shared: &EngineShared) -> bool {
 
     let total_src_frames = active.pending_frames.len() / src_ch;
     if total_src_frames < 2 {
-        return false;
+        return DecodeStep::Continue;
     }
 
     let step = src_rate / dst_rate;
@@ -406,7 +509,7 @@ fn decode_step(active: &mut ActiveDecoder, shared: &EngineShared) -> bool {
     if let Ok(mut queue) = shared.pcm.lock() {
         queue.extend(out);
     }
-    false
+    DecodeStep::Continue
 }
 
 fn audio_worker(rx: mpsc::Receiver<EngineCommand>, shared: Arc<EngineShared>) {
@@ -418,13 +521,24 @@ fn audio_worker(rx: mpsc::Receiver<EngineCommand>, shared: Arc<EngineShared>) {
         while let Ok(cmd) = rx.try_recv() {
             match cmd {
                 EngineCommand::Load {
-                    path,
+                    input,
                     start_ms,
                     autoplay,
                 } => {
                     clear_pcm(&shared);
                     set_shared_error(&shared, None);
-                    match open_decoder(&path) {
+                    // Un flux déjà remplacé ne doit plus modifier l'état affiché.
+                    let stream = match &input {
+                        AudioInput::Stream { handle, .. } => Some(handle.clone()),
+                        AudioInput::File(_) => None,
+                    };
+                    let opened = open_decoder(input);
+                    if stream.is_some_and(|handle| handle.is_canceled()) {
+                        active = None;
+                        playing = false;
+                        continue;
+                    }
+                    match opened {
                         Ok(mut dec) => {
                             shared.duration_ms.store(dec.duration_ms, Ordering::Relaxed);
                             shared.position_ms.store(0, Ordering::Relaxed);
@@ -433,6 +547,7 @@ fn audio_worker(rx: mpsc::Receiver<EngineCommand>, shared: Arc<EngineShared>) {
                             }
                             active = Some(dec);
                             playing = autoplay;
+                            shared.output_paused.store(!autoplay, Ordering::Relaxed);
                             if autoplay {
                                 if _stream.is_none() {
                                     _stream = start_output_stream(shared.clone());
@@ -463,7 +578,6 @@ fn audio_worker(rx: mpsc::Receiver<EngineCommand>, shared: Arc<EngineShared>) {
                 }
                 EngineCommand::Pause => {
                     playing = false;
-                    clear_pcm(&shared);
                     if active.is_some() {
                         set_shared_status(&shared, PlaybackStatus::Paused);
                     }
@@ -491,19 +605,29 @@ fn audio_worker(rx: mpsc::Receiver<EngineCommand>, shared: Arc<EngineShared>) {
 
         if playing {
             if let Some(dec) = active.as_mut() {
-                let eof = decode_step(dec, &shared);
-                if eof {
-                    let buffered = shared.pcm.lock().map(|q| q.len()).unwrap_or(0);
-                    if buffered == 0 {
+                match decode_step(dec, &shared) {
+                    DecodeStep::Continue => thread::sleep(Duration::from_millis(6)),
+                    DecodeStep::Ended => {
+                        let buffered = shared.pcm.lock().map(|q| q.len()).unwrap_or(0);
+                        if buffered == 0 {
+                            playing = false;
+                            active = None;
+                            set_shared_status(&shared, PlaybackStatus::Stopped);
+                            shared.ended_seq.fetch_add(1, Ordering::Release);
+                        } else {
+                            thread::sleep(Duration::from_millis(12));
+                        }
+                    }
+                    DecodeStep::Failed => {
+                        let stream = dec.stream.take();
                         playing = false;
                         active = None;
-                        set_shared_status(&shared, PlaybackStatus::Stopped);
-                        shared.ended_seq.fetch_add(1, Ordering::Release);
-                    } else {
-                        thread::sleep(Duration::from_millis(12));
+                        // Interrompu volontairement : la commande suivante fixe l'état.
+                        if let Some(handle) = stream.filter(|handle| !handle.is_canceled()) {
+                            set_shared_error(&shared, Some(stream_error_code(&handle)));
+                            set_shared_status(&shared, PlaybackStatus::Stopped);
+                        }
                     }
-                } else {
-                    thread::sleep(Duration::from_millis(6));
                 }
             } else {
                 playing = false;
@@ -512,5 +636,113 @@ fn audio_worker(rx: mpsc::Receiver<EngineCommand>, shared: Arc<EngineShared>) {
         } else {
             thread::sleep(Duration::from_millis(18));
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{
+        innertube::StreamError,
+        stream_source::{tests::MemoryFetcher, StreamSource},
+    };
+    use std::time::Instant;
+
+    /// WAV PCM 16 bits mono, 8 kHz.
+    fn wav(seconds: u32) -> Vec<u8> {
+        let data_len = seconds * 8_000 * 2;
+        let mut out = Vec::new();
+        out.extend(b"RIFF");
+        out.extend((36 + data_len).to_le_bytes());
+        out.extend(b"WAVEfmt ");
+        out.extend(16u32.to_le_bytes());
+        out.extend(1u16.to_le_bytes());
+        out.extend(1u16.to_le_bytes());
+        out.extend(8_000u32.to_le_bytes());
+        out.extend(16_000u32.to_le_bytes());
+        out.extend(2u16.to_le_bytes());
+        out.extend(16u16.to_le_bytes());
+        out.extend(b"data");
+        out.extend(data_len.to_le_bytes());
+        out.resize(out.len() + data_len as usize, 0);
+        out
+    }
+
+    fn wait_until(engine: &AudioEngine, done: impl Fn(&AudioEngine) -> bool) {
+        let started = Instant::now();
+        while !done(engine) {
+            assert!(started.elapsed() < Duration::from_secs(10), "délai dépassé");
+            thread::sleep(Duration::from_millis(10));
+        }
+    }
+
+    #[test]
+    fn network_stream_plays_pauses_and_seeks() {
+        let engine = AudioEngine::new();
+        engine.set_muted(true);
+        let (source, handle) = StreamSource::new(Arc::new(MemoryFetcher::new(wav(60)))).unwrap();
+        engine.load_stream(source, handle, "wav", 0, false);
+        wait_until(&engine, |e| e.status() == PlaybackStatus::Paused);
+        assert_eq!(engine.duration_ms(), 60_000);
+        engine.seek(45_000);
+        wait_until(&engine, |e| e.position_ms() == 45_000);
+        engine.play();
+        wait_until(&engine, |e| e.position_ms() > 45_000);
+        assert_eq!(engine.status(), PlaybackStatus::Playing);
+        engine.stop();
+        wait_until(&engine, |e| e.status() == PlaybackStatus::Stopped);
+        assert_eq!((engine.ended_seq(), engine.last_error()), (0, None));
+        engine.shutdown();
+    }
+
+    #[test]
+    fn refused_stream_is_an_error_and_never_a_natural_end() {
+        let engine = AudioEngine::new();
+        engine.set_muted(true);
+        let mut fetcher = MemoryFetcher::new(wav(60));
+        fetcher.fail_from = Some((0, StreamError::Blocked));
+        let (source, handle) = StreamSource::new(Arc::new(fetcher)).unwrap();
+        engine.load_stream(source, handle, "wav", 0, true);
+        wait_until(&engine, |e| e.last_error().is_some());
+        assert_eq!(engine.last_error().as_deref(), Some("blocked"));
+        wait_until(&engine, |e| e.status() == PlaybackStatus::Stopped);
+        assert_eq!(engine.ended_seq(), 0);
+        engine.shutdown();
+    }
+
+    /// Essai réel : `RMUSIC_LIVE_VIDEO=<id> cargo test live_ -- --ignored --nocapture`.
+    #[test]
+    #[ignore = "contacte YouTube et exige une sortie audio"]
+    fn live_track_plays_seeks_and_ends() {
+        use crate::innertube::{InnertubeClient, TrackFetcher};
+        let id = std::env::var("RMUSIC_LIVE_VIDEO").expect("RMUSIC_LIVE_VIDEO");
+        let client = InnertubeClient::new().unwrap();
+        let started = Instant::now();
+        let stream = client.resolve(&id).unwrap();
+        println!("résolu en {:?} : {stream:?}", started.elapsed());
+        let extension = stream.extension;
+        let fetcher = TrackFetcher::new(client, &id, stream);
+        let (source, handle) = StreamSource::new(Arc::new(fetcher)).unwrap();
+        let engine = AudioEngine::new();
+        engine.set_muted(true);
+        engine.load_stream(source, handle, extension, 0, true);
+        wait_until(&engine, |e| {
+            e.position_ms() > 3_000 || e.last_error().is_some()
+        });
+        println!("3 s décodées après {:?}", started.elapsed());
+        assert_eq!(engine.last_error(), None);
+        let duration = engine.duration_ms();
+        println!("durée {duration} ms");
+        assert!(duration > 30_000);
+        engine.pause();
+        wait_until(&engine, |e| e.status() == PlaybackStatus::Paused);
+        let sought = Instant::now();
+        engine.seek(duration - 4_000);
+        wait_until(&engine, |e| e.position_ms() == duration - 4_000);
+        println!("avance en {:?}", sought.elapsed());
+        engine.play();
+        wait_until(&engine, |e| e.ended_seq() == 1 || e.last_error().is_some());
+        assert_eq!((engine.ended_seq(), engine.last_error()), (1, None));
+        engine.shutdown();
     }
 }

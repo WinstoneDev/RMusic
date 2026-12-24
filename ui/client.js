@@ -1,4 +1,4 @@
-/* RMusic Studio — Client IPC fermé pour les sept commandes locales (T11). */
+/* RMusic Studio — Client IPC fermé : seules les commandes ci-dessous sont appelables (T11, D25). */
 
 export const MAX_QUERY_CHARS = 200;
 export const MAX_REF_CHARS = 128;
@@ -6,22 +6,20 @@ export const MAX_REF_CHARS = 128;
 export const ALLOWED_ERROR_CODES = Object.freeze([
   "invalid",
   "canceled",
-  "signed_out",
   "offline",
-  "quota",
   "unavailable",
   "player",
+  "blocked",
   "internal",
 ]);
 
 const ERROR_MESSAGES = Object.freeze({
   invalid: "Requête ou référence invalide.",
   canceled: "Opération annulée.",
-  signed_out: "Session déconnectée ou expirée. Reconnectez-vous pour continuer.",
-  offline: "Service hors ligne ou transport réseau non configuré.",
-  quota: "Quota API temporairement atteint. Réessayez plus tard.",
+  offline: "Service injoignable. Vérifiez votre connexion internet.",
   unavailable: "Ce titre ou cette liste n’est plus disponible.",
-  player: "Le lecteur officiel n’a pas pu être ouvert.",
+  player: "La lecture de ce titre a échoué.",
+  blocked: "YouTube refuse la lecture pour le moment. Réessayez plus tard.",
   internal: "Erreur interne temporaire.",
 });
 
@@ -138,35 +136,6 @@ function sanitizeTrack(raw) {
   );
 }
 
-function sanitizePlaylist(raw) {
-  if (!raw || typeof raw !== "object") {
-    return null;
-  }
-  if (!isValidRef(raw.playlistRef)) {
-    return null;
-  }
-  const title = typeof raw.title === "string" ? raw.title.slice(0, 512) : "";
-  const thumbnail = sanitizeThumbnail(raw.thumbnail);
-  return Object.freeze(
-    thumbnail
-      ? { playlistRef: raw.playlistRef, title, thumbnail }
-      : { playlistRef: raw.playlistRef, title }
-  );
-}
-
-function sanitizeChannel(raw) {
-  if (!raw || typeof raw !== "object" || !isValidRef(raw.channelRef)) {
-    return null;
-  }
-  const title = typeof raw.title === "string" ? raw.title.slice(0, 512) : "";
-  const thumbnail = sanitizeThumbnail(raw.thumbnail);
-  return Object.freeze(
-    thumbnail
-      ? { channelRef: raw.channelRef, title, thumbnail }
-      : { channelRef: raw.channelRef, title }
-  );
-}
-
 function sanitizePage(raw, mapItem) {
   if (!raw || typeof raw !== "object" || !Array.isArray(raw.items)) {
     throw makeClientError("internal");
@@ -207,24 +176,6 @@ export function createStudioClient(options = {}) {
   }
 
   return Object.freeze({
-    async connect() {
-      const response = await call("connect", {});
-      return sanitizeStatus(response, "connected");
-    },
-
-    async restoreSession() {
-      const response = await call("restore_session", {});
-      if (!response || typeof response !== "object") {
-        return { status: "disconnected" };
-      }
-      return { status: response.status === "connected" ? "connected" : "disconnected" };
-    },
-
-    async disconnect() {
-      const response = await call("disconnect", {});
-      return sanitizeStatus(response, "disconnected");
-    },
-
     async search(query, cursor = null) {
       if (typeof query !== "string") {
         throw makeClientError("invalid");
@@ -236,24 +187,6 @@ export function createStudioClient(options = {}) {
       const validCursor = assertOptionalCursor(cursor);
       const payload = validCursor === null ? { query: trimmed } : { query: trimmed, cursor: validCursor };
       const response = await call("search", payload);
-      return sanitizePage(response, sanitizeTrack);
-    },
-
-    async playlists(cursor = null) {
-      const validCursor = assertOptionalCursor(cursor);
-      const payload = validCursor === null ? {} : { cursor: validCursor };
-      const response = await call("playlists", payload);
-      return sanitizePage(response, sanitizePlaylist);
-    },
-
-    async tracks(playlistRef, cursor = null) {
-      if (!isValidRef(playlistRef)) {
-        throw makeClientError("invalid");
-      }
-      const validCursor = assertOptionalCursor(cursor);
-      const payload =
-        validCursor === null ? { playlistRef } : { playlistRef, cursor: validCursor };
-      const response = await call("tracks", payload);
       return sanitizePage(response, sanitizeTrack);
     },
 
@@ -289,28 +222,6 @@ export function createStudioClient(options = {}) {
       return sanitizeStatus(response, "opened");
     },
 
-    async ytmOpenLogin() {
-      const response = await call("ytm_open_login", {});
-      return sanitizeStatus(response, "opened");
-    },
-
-    async ytmHideWindow() {
-      const response = await call("ytm_hide_window", {});
-      return sanitizeStatus(response, "hidden");
-    },
-
-    async likedVideos(cursor = null) {
-      const cleanCursor = assertOptionalCursor(cursor);
-      const response = await call("liked_videos", cleanCursor ? { cursor: cleanCursor } : {});
-      return sanitizePage(response, sanitizeTrack);
-    },
-
-    async subscriptions(cursor = null) {
-      const cleanCursor = assertOptionalCursor(cursor);
-      const response = await call("subscriptions", cleanCursor ? { cursor: cleanCursor } : {});
-      return sanitizePage(response, sanitizeChannel);
-    },
-
     async musicTrends(regionCode = "FR") {
       const clean = typeof regionCode === "string" ? regionCode.trim().toUpperCase() : "FR";
       if (!/^[A-Z]{2}$/.test(clean)) {
@@ -318,39 +229,6 @@ export function createStudioClient(options = {}) {
       }
       const response = await call("music_trends", { regionCode: clean });
       return sanitizePage(response, sanitizeTrack);
-    },
-
-    async trackRating(trackRef) {
-      if (!isValidRef(trackRef)) {
-        throw makeClientError("invalid");
-      }
-      const raw = await call("track_rating", { trackRef });
-      if (!raw || typeof raw !== "object" || raw.trackRef !== trackRef) {
-        return Object.freeze({ trackRef, rating: "unknown", canWrite: false });
-      }
-      const allowed = ["like", "dislike", "none", "unknown"];
-      const rating = allowed.includes(raw.rating) ? raw.rating : "unknown";
-      return Object.freeze({
-        trackRef,
-        rating,
-        canWrite: Boolean(raw.canWrite),
-      });
-    },
-
-    async setTrackRating(trackRef, rating) {
-      if (!isValidRef(trackRef) || (rating !== "like" && rating !== "none")) {
-        throw makeClientError("invalid");
-      }
-      const raw = await call("set_track_rating", { trackRef, rating });
-      if (!raw || typeof raw !== "object" || raw.trackRef !== trackRef) {
-        throw makeClientError("invalid");
-      }
-      const allowed = ["like", "none", "unknown"];
-      return Object.freeze({
-        trackRef,
-        rating: allowed.includes(raw.rating) ? raw.rating : "unknown",
-        canWrite: Boolean(raw.canWrite),
-      });
     },
 
     async artistMetadata(name) {
@@ -375,10 +253,6 @@ export function createStudioClient(options = {}) {
         biography: typeof raw.biography === "string" ? raw.biography.trim().slice(0, 1200) : "",
         ...(thumbDataUri ? { thumbDataUri } : {}),
       });
-    },
-
-    async ytmStatus() {
-      return await call("ytm_status", {});
     },
 
     async ytmGetSettings() {

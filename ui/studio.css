@@ -43,14 +43,12 @@ body:not([data-view="listening"]) .app-backdrop::before,.app-backdrop::after {di
 .source-nav-btn {height:40px;padding:0 14px;border:0;border-radius:9px;background:transparent;color:#c5c4cc;font-weight:500}
 .source-nav-btn svg {width:18px;height:18px}
 .source-nav-btn[aria-current="true"] {background:var(--nav-active);color:var(--accent-soft)}
-.rail-label,.panel-playlists .panel-title,.kicker {text-transform:uppercase;letter-spacing:1.55px;font-weight:700;font-size:10.5px;color:var(--ink-muted)}
+.rail-label,.kicker {text-transform:uppercase;letter-spacing:1.55px;font-weight:700;font-size:10.5px;color:var(--ink-muted)}
 .rail-label {padding:20px 14px 6px}
-.rail-note {font-size:13px;color:var(--ink-muted);line-height:1.55;padding:2px 12px}
-.account-footer {padding:14px 18px}
-.btn-account,.btn-header-action,.btn-text-action {border-radius:9px}
+.btn-header-action,.btn-text-action {border-radius:9px}
 .catalog-body {padding:2px 3px 28px}
 .catalog-title {font-size:26px;letter-spacing:-.7px}
-[data-page="home"] .catalog-header:not(:has(#ytm-login-btn:not([hidden]))) {display:none}
+[data-page="home"] .catalog-header {display:none}
 .status-line {color:#b4b3bc;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .spotlight {position:relative;isolation:isolate;overflow:hidden;border-radius:18px;display:flex;align-items:center;
   min-height:clamp(245px,32vh,368px);padding:clamp(24px,3.4vw,60px);
@@ -132,7 +130,6 @@ body:not([data-view="listening"]) .app-backdrop::before,.app-backdrop::after {di
   .brand-row {padding:12px 18px}
   .source-nav-btn {height:34px}
   .rail-label {padding-top:10px}
-  .account-footer {padding:8px 12px}
   .app-shell[data-view="library"] .center-column {grid-template-rows:58px minmax(0,1fr) auto}
 }
 @media(max-width:850px) {
@@ -145,9 +142,7 @@ body:not([data-view="listening"]) .app-backdrop::before,.app-backdrop::after {di
   .shortcut {padding:12px;font-size:14px}
   .shortcut span {font-size:12px}
   .shortcut::before {position:static;transform:none;width:36px;height:36px;font-size:21px;margin-bottom:4px}
-  .rail-note {font-size:12px;padding:0 6px}
 }
-@media(max-height:650px){.rail-note{display:none}}
 
 /* === 0.5.0 • Navigation, Playlist Hero, Artist Sheet, Settings === */
 .library-topbar {

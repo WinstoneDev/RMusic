@@ -22,8 +22,8 @@
         data-queue-collapsed="true"
         data-view="library"
         data-has-track="false">
-    <!-- Panneau gauche : navigation, playlists et compte (remplacé par la file en compact si ouverte) -->
-    <aside id="playlists-panel" class="side-panel panel-playlists" aria-labelledby="playlists-heading" tabindex="-1">
+    <!-- Panneau gauche : navigation (remplacé par la file en compact si ouverte) -->
+    <aside id="playlists-panel" class="side-panel panel-playlists" aria-label="Navigation" tabindex="-1">
       <div class="brand-row">
         <span class="brand-mark" aria-hidden="true">
           <svg viewBox="0 0 28 28" width="24" height="24" focusable="false">
@@ -66,26 +66,6 @@
           <span>Paramètres</span>
         </button>
       </nav>
-
-      <div class="panel-header">
-        <h2 id="playlists-heading" class="panel-title">YouTube</h2>
-        <span id="playlists-count" class="panel-count">0</span>
-      </div>
-
-      <div id="playlists-body" class="panel-body side-panel-body"></div>
-
-      <div class="account-footer">
-        <span class="account-avatar" aria-hidden="true">
-          <svg viewBox="0 0 24 24" width="18" height="18" focusable="false">
-            <circle cx="12" cy="8.5" r="3.5" fill="none" stroke="currentColor" stroke-width="1.75"></circle>
-            <path d="M5.5 19.5a6.5 6.5 0 0 1 13 0" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round"></path>
-          </svg>
-        </span>
-        <div class="account-meta">
-          <span id="account-badge" class="account-badge" data-connected="false">Déconnecté</span>
-          <button id="account-toggle" class="btn-account" type="button" aria-pressed="false">Se connecter</button>
-        </div>
-      </div>
     </aside>
 
     <!-- Colonne centrale (Bibliothèque + Écoute dans le même document) -->
@@ -178,7 +158,7 @@
             <div class="stage-copy">
               <p id="player-slot-eyebrow" class="player-eyebrow" hidden>Titre sélectionné</p>
               <p id="player-slot-title" class="player-title">On écoute quoi&#8239;?</p>
-              <p id="player-slot-channel" class="player-channel">Connectez-vous pour rechercher un titre ou ouvrir vos playlists.</p>
+              <p id="player-slot-channel" class="player-channel">Recherchez un titre ou choisissez une playlist.</p>
             </div>
           </div>
 
@@ -203,15 +183,6 @@
             <button id="open-official-btn" class="btn-header-action" type="button" hidden>
               <span>Ouvrir sur YouTube</span>
             </button>
-            <button id="ytm-login-btn" class="btn-header-action" type="button" hidden>
-              <span>Connexion lecture</span>
-            </button>
-            <button class="btn-header-action js-catalog-queue-all" type="button" hidden>
-              <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" focusable="false">
-                <path d="M4 7h11M4 12h11M4 17h7M18 14v6M15 17h6" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round"></path>
-              </svg>
-              <span>Préparer la file</span>
-            </button>
           </div>
         </div>
         <div id="catalog-body" class="panel-body catalog-body"></div>
@@ -233,9 +204,7 @@
       </section>
 
       <!-- Ligne de statut discrète au-dessus du mini-lecteur -->
-      <p id="live-status" class="status-line" role="status" aria-live="polite">
-        Connectez-vous pour rechercher ou consulter vos playlists.
-      </p>
+      <p id="live-status" class="status-line" role="status" aria-live="polite"></p>
 
       <!-- Mini-lecteur persistant (devient le grand transport en mode Écoute) -->
       <section class="transport-shell" aria-label="Commandes de lecture">
@@ -247,14 +216,6 @@
                   aria-label="Ouvrir le mode Écoute">
             <span id="transport-title" class="transport-title">Aucun titre</span>
             <span id="transport-artist" class="transport-artist"></span>
-          </button>
-          <button id="transport-yt-like"
-                  class="btn-transport-icon"
-                  type="button"
-                  aria-pressed="false"
-                  aria-label="Note YouTube indisponible"
-                  disabled>
-            <span id="transport-yt-like-icon" aria-hidden="true">♡</span>
           </button>
         </div>
 

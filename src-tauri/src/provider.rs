@@ -237,6 +237,9 @@ pub struct PlaybackStateDto {
     pub ended_track_id: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub ended_cause: Option<String>,
+    /// Code d'échec de la lecture courante, à traduire par l'interface.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub error_code: Option<String>,
     pub capabilities: ProviderCapabilities,
 }
 

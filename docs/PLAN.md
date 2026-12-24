@@ -1,5 +1,7 @@
 # RMusic · Plan de réalisation
 
+> **Mise à jour (24 décembre 2026).** Les passages de ce plan sur YouTube Data API, OAuth et le lecteur officiel intégré sont remplacés par [D24](DECISIONS.md#d24) (lecture) et [D25](DECISIONS.md#d25) (catalogue sans compte).
+
 **Décision produit [D13](DECISIONS.md#d13).** Rechercher de la musique, écouter dans RMusic et retrouver ses playlists YouTube Music depuis une interface originale. Aucune bibliothèque de fichiers locaux. J0 terminé. J1 (T03, T04a, T04, T05) favorable selon [D18](DECISIONS.md#d18), sous réserve de confirmation finale du responsable pour ouvrir J2. Le prototype J0 reste isolé, sans nouvelle tentative de connexion intégrée.
 
 ## Parcours cible

@@ -10,18 +10,18 @@ Lecteur de bureau open source **multisource** (bibliothèque audio locale + int�
 docs/PLAN.md (architecture, tâches), docs/DECISIONS.md (choix et raisons). Lis-les avant de coder.
 
 ## Interdits
-- Pas de blocage de publicités, de téléchargement, d'extraction de flux YouTube ni de contournement de DRM ou de Premium.
-- Ne jamais accéder aux cookies ou jetons du site, du navigateur ou de la WebView. Seule exception pour les jetons Google applicatifs ci-dessous.
+- Pas de blocage de publicités dans une page YouTube, de téléchargement ni d'enregistrement de flux, ni de contournement de DRM ou de Premium.
+- Lecture des flux audio publics YouTube autorisée uniquement dans le moteur Rust, sans compte ni cookie, selon [D24](docs/DECISIONS.md#d24). Un refus de YouTube (connexion, robot, âge, DRM) est affiché, jamais contourné. L'adresse d'un flux ne quitte pas Rust et n'est ni journalisée ni stockée.
+- Ne jamais accéder aux cookies ou jetons du site, du navigateur ou de la WebView.
 - La page distante n'a jamais accès à des commandes Tauri au-delà de la liste définie dans PLAN.md.
 - Pas de logo ni de marque YouTube dans le nom ou l'icône.
 
-## OAuth Google · Accord du responsable (D14)
-- Après validation de J1, seul le client Rust de RMusic peut utiliser un jeton d’accès OAuth émis pour RMusic après consentement dans le navigateur système. Seule portée autorisée : `https://www.googleapis.com/auth/youtube.readonly`. Uniquement pour les lectures YouTube Data API prévues au plan.
-- Mémoire du processus Rust uniquement. Aucun stockage sur disque ou dans un coffre, aucun journal, IPC, passage à la WebView ou aux diagnostics. Ne demander ni accès hors ligne ni renouvellement. Ignorer sans conserver tout jeton de renouvellement reçu.
-- Abandonner le jeton à la déconnexion, à l’expiration, au changement de compte ou à la fermeture. Toute nouvelle session exige une nouvelle autorisation. Voir [D14](docs/DECISIONS.md#d14).
+## Catalogue sans compte (D25)
+- RMusic n’utilise ni YouTube Data API, ni OAuth, ni compte, clé ou jeton Google. Ne pas les réintroduire sans décision explicite du responsable.
+- La recherche et les tendances passent par le client Rust anonyme `src-tauri/src/catalog.rs`. Un refus de YouTube est affiché, jamais contourné. Voir [D25](docs/DECISIONS.md#d25).
 
 ## Audio local et persistance
-- Bibliothèque audio locale, historique d'écoute et état de reprise stockés localement dans le dossier de données applicatives de l'OS (écritures atomiques, aucun secret ni jeton OAuth).
+- Bibliothèque audio locale, historique d'écoute et état de reprise stockés localement dans le dossier de données applicatives de l'OS (écritures atomiques, aucun secret).
 - Les chemins de fichiers locaux restent côté Rust : l'interface Studio ne manipule que des références opaques (`trackRef`).
 - La suppression d'un titre de la bibliothèque locale ne supprime jamais le fichier audio sur le disque.
 - Les pochettes extraites sont validées par octets magiques (JPEG/PNG/WebP), bornées en taille et transmises en `data:` URI conforme à la CSP.

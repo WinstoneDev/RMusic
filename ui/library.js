@@ -68,9 +68,6 @@ export function renderLibraryView({
   const rawItems = isFavTab ? favs : recent;
   const filterTerm = (state.libraryFilter || "").trim().toLowerCase();
 
-  if (els.catalogQueueAll) {
-    els.catalogQueueAll.hidden = true;
-  }
 
   // Page dédiée d'une playlist personnelle
   if (isPlaylistsTab && state.activePersonalPlaylistId) {

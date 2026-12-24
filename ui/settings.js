@@ -1,4 +1,4 @@
-/* RMusic Studio — Vue Paramètres (sans accès réseau direct ni stockage de jeton). */
+/* RMusic Studio — Vue Paramètres (sans accès réseau direct). */
 import { clearChildren, el } from "./dom.js";
 
 const SHORTCUTS = [
@@ -15,12 +15,6 @@ const SHORTCUTS = [
 
 export function renderSettingsView({
   els,
-  connected,
-  ytmSignedIn,
-  ytmWindowOpen = false,
-  onOpenYtmLogin,
-  onConnect,
-  onDisconnect,
   independentPrefs,
   onSaveIndependentPrefs,
   onResetIndependentPrefs,
@@ -29,82 +23,27 @@ export function renderSettingsView({
   els.catalogHeading.textContent = "Paramètres";
   els.catalogCount.textContent = "";
   els.catalogPanel.setAttribute("aria-busy", "false");
-  if (els.catalogQueueAll) {
-    els.catalogQueueAll.hidden = true;
-  }
 
   const wrap = el("div", "settings-grid");
 
-  // Carte 1 : Autorisation catalogue (OAuth en mémoire)
-  const aCard = el("section", "settings-card");
-  const aHead = el("div", "settings-card-head");
-  aHead.appendChild(el("h3", "settings-card-title", "Bibliothèque et catalogue"));
-  const aPill = el("span", "status-pill", connected ? "Actif" : "Déconnecté");
-  aPill.dataset.tone = connected ? "ok" : "muted";
-  aHead.appendChild(aPill);
-  aCard.appendChild(aHead);
-  aCard.appendChild(
-    el(
-      "p",
-      "settings-card-desc",
-      connected
-        ? "Autorisation catalogue active pour cette session. Le jeton reste uniquement en mémoire vive et est effacé à la fermeture."
-        : "Connectez-vous pour rechercher des titres et retrouver vos playlists automatiquement."
-    )
-  );
-  const aBtn = el("button", "btn-header-action", connected ? "Se déconnecter" : "Se connecter");
-  aBtn.type = "button";
-  aBtn.addEventListener("click", () => {
-    if (connected) {
-      onDisconnect();
-    } else {
-      onConnect();
-    }
-  });
-  aCard.appendChild(aBtn);
-  wrap.appendChild(aCard);
-
-  // Carte 2 : Lecteur et session YouTube Music
-  const sCard = el("section", "settings-card");
+  // Carte 1 : Source musicale
+  const sCard = el("section", "settings-card settings-card-wide");
   const sHead = el("div", "settings-card-head");
-  sHead.appendChild(el("h3", "settings-card-title", "Lecteur YouTube Music"));
-  const sPillText =
-    ytmSignedIn === true
-      ? "Session active"
-      : ytmSignedIn === false
-        ? "Non connectée"
-        : ytmWindowOpen
-          ? "Vérification…"
-          : "Lecteur officiel";
-  const sPill = el("span", "status-pill", sPillText);
-  sPill.dataset.tone =
-    ytmSignedIn === true ? "ok" : ytmSignedIn === false ? "warn" : "muted";
+  sHead.appendChild(el("h3", "settings-card-title", "Source musicale"));
+  const sPill = el("span", "status-pill", "Sans compte");
+  sPill.dataset.tone = "ok";
   sHead.appendChild(sPill);
   sCard.appendChild(sHead);
   sCard.appendChild(
     el(
       "p",
       "settings-card-desc",
-      ytmSignedIn === true
-        ? "Session du site détectée comme active. La lecture principale utilise désormais le lecteur officiel visible."
-        : ytmSignedIn === false
-          ? "Session du site non connectée. La lecture principale utilise le lecteur officiel visible."
-          : ytmWindowOpen
-            ? "Fenêtre YouTube Music ouverte : vérification de l’état de la session…"
-            : "La lecture passe désormais par le lecteur officiel visible. La fenêtre YouTube Music n’est plus ouverte au démarrage."
+      "La recherche, les tendances et la lecture utilisent les titres publics de YouTube Music, sans compte ni clé Google. RMusic n’est pas affilié à Google : ce service n’est pas officiel et peut cesser de fonctionner."
     )
   );
-  const sBtn = el(
-    "button",
-    "btn-header-action",
-    ytmSignedIn === true ? "Ouvrir la fenêtre YouTube Music" : "Ouvrir YouTube Music (optionnel)"
-  );
-  sBtn.type = "button";
-  sBtn.addEventListener("click", onOpenYtmLogin);
-  sCard.appendChild(sBtn);
   wrap.appendChild(sCard);
 
-  // Carte 3 : Raccourcis clavier
+  // Carte 2 : Raccourcis clavier
   const kCard = el("section", "settings-card settings-card-wide");
   kCard.appendChild(el("h3", "settings-card-title", "Raccourcis clavier"));
   const kList = el("dl", "shortcut-sheet");
@@ -119,16 +58,16 @@ export function renderSettingsView({
   kCard.appendChild(kList);
   wrap.appendChild(kCard);
 
-  // Carte 4 : Préférences de découverte indépendantes (0.8.0, 04-ACCUEIL.md)
+  // Carte 3 : Préférences de découverte indépendantes (0.8.0, 04-ACCUEIL.md)
   const prefsCard = el("section", "settings-card settings-card-wide");
   prefsCard.appendChild(
-    el("h3", "settings-card-title", "Préférences de découverte (indépendantes de YouTube)")
+    el("h3", "settings-card-title", "Préférences de découverte")
   );
   prefsCard.appendChild(
     el(
       "p",
       "settings-card-desc",
-      "Ces goûts sont saisis explicitement par vous et conservés localement. Ils ne sont jamais déduits de vos likes, abonnements ou historiques YouTube."
+      "Ces goûts sont saisis explicitement par vous et conservés localement. Ils ne sont jamais déduits de vos écoutes."
     )
   );
   const current = independentPrefs || { genres: [], artists: [], moods: [] };
@@ -180,14 +119,14 @@ export function renderSettingsView({
   prefsCard.appendChild(prefsActions);
   wrap.appendChild(prefsCard);
 
-  // Carte 5 : Sécurité et confidentialité
+  // Carte 4 : Sécurité et confidentialité
   const pCard = el("section", "settings-card settings-card-wide");
   pCard.appendChild(el("h3", "settings-card-title", "Sécurité et confidentialité"));
   pCard.appendChild(
     el(
       "p",
       "settings-card-desc",
-      "RMusic conserve vos favoris, playlists personnelles et l’historique d’écoute localement. Aucun jeton OAuth n’est écrit sur le disque et aucune ressource distante n’est chargée directement par l’interface."
+      "RMusic conserve vos favoris, playlists personnelles et l’historique d’écoute localement. RMusic ne demande aucun compte, et aucune ressource distante n’est chargée directement par l’interface."
     )
   );
   wrap.appendChild(pCard);

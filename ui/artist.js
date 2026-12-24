@@ -41,9 +41,6 @@ export function renderArtistView({
   els.catalogHeading.textContent = "Artiste";
   els.catalogCount.textContent = "";
   els.catalogPanel.setAttribute("aria-busy", artistLoading ? "true" : "false");
-  if (els.catalogQueueAll) {
-    els.catalogQueueAll.hidden = true;
-  }
 
   if (artistLoading) {
     els.catalogBody.appendChild(

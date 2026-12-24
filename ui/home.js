@@ -6,20 +6,17 @@ function node(tag, name, text) {
   return item;
 }
 
-export function createWelcome({ connected, busy, loading, hasContent, connect, explore, collection }) {
+export function createWelcome({ hasContent, explore, collection }) {
   const intro = node("div", "welcome" + (hasContent ? " returning" : ""));
   const banner = node("section", "spotlight");
   const hour = new Date().getHours();
   const heading = hasContent ? (hour >= 18 || hour < 5 ? "Bonsoir" : "Bonjour") : "À vous de jouer";
   const label = node("span", "kicker", "RMusic   /   Accueil");
   const title = node("h2", "welcome-title", heading);
-  const description = node("p", "welcome-copy", connected
-    ? loading ? "Chargement de vos playlists…" : "Recherchez un titre, un album ou un artiste."
-    : "Connectez YouTube pour retrouver vos playlists et rechercher des titres.");
-  const action = node("button", "welcome-action", connected ? "Explorer" : "Connecter YouTube");
+  const description = node("p", "welcome-copy", "Recherchez un titre, un album ou un artiste.");
+  const action = node("button", "welcome-action", "Explorer");
   action.type = "button";
-  action.disabled = !!busy;
-  action.addEventListener("click", connected ? explore : connect);
+  action.addEventListener("click", explore);
   const copy = node("div", "spotlight-copy");
   copy.append(label, title, description, action);
   const art = node("div", "record");

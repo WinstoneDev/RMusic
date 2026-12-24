@@ -2837,7 +2837,6 @@ dependencies = [
  "tauri",
  "tauri-build",
  "tempfile",
- "tokio",
  "url",
  "webview2-com",
  "windows",

@@ -1,5 +1,12 @@
 # Journal des changements
 
+## Non publié — Lecture directe et catalogue sans compte (D24, D25)
+- **Lecture** : les titres publics de YouTube sont lus par le moteur Rust, sans fenêtre YouTube ni téléchargement.
+- **Catalogue** : recherche et tendances sans compte. YouTube Data API, OAuth et la connexion Google sont supprimés.
+- **Retiré** : playlists, abonnements et likes YouTube. Les favoris, playlists RMusic et l’historique restent locaux.
+- **Nettoyage** : l’ancienne autorisation Google enregistrée par RMusic dans Windows est effacée au démarrage.
+- **Limite connue** : après un redémarrage, un favori doit réapparaître dans une recherche ou les tendances avant d’être lisible.
+
 ## 0.5.1–0.8.0 (lot en cours, `58a5336`) — Crédits artistiques, D21, rayons YouTube en lecture seule, paroles LRC/TTML & préférences indépendantes
 - **Conformité Google (D21)** : documentation de la portée optionnelle `youtube.force-ssl` (`AuthScopeProfile::OptInLikesWrite`) dans [docs/DECISIONS.md](docs/DECISIONS.md). La production reste strictement en lecture seule (`youtube.readonly`, D14) ; `/youtube/v3/videos/rate` est explicitement refusé sur le transport HTTPS par défaut.
 - **0.5.1 (Crédits artistiques & `- Topic`)** : modules `src-tauri/src/artist_credits.rs` et `ui/artist_credits.js` raccordés dans `ui/artist.js`, `ui/library.js` et `ui/app.js` (aperçus « À suivre », lecteur, accueil, résultats, playlists et boutons individuels cliquables pour les collaborations `feat.`). Le champ officiel `channel` reste intact sur l’objet morceau.

@@ -607,6 +607,7 @@ impl YtmSession {
             ended_seq: guard.ended_seq,
             ended_track_id: guard.ended_track_id.clone(),
             ended_cause: guard.ended_cause.map(str::to_owned),
+            error_code: None,
             capabilities: ProviderCapabilities::YOUTUBE_MUSIC,
         })
     }

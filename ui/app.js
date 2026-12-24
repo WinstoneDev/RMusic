@@ -17,7 +17,7 @@ import { renderLibraryView } from "./library.js";
 import { parseArtistCredits, stripTrailingTopic } from "./artist_credits.js";
 import { parseLyricsDocument } from "./lyrics_parser.js";
 import { createEmptyPreferences } from "./recommendations.js";
-/* RMusic Studio — Contrôleur de recherche, compte et interface locale (T11). */
+/* RMusic Studio — Contrôleur de recherche et interface locale (T11, D25). */
 import {
   createStudioClient,
   errorMessageFor,
@@ -35,28 +35,21 @@ const COMPACT_BREAKPOINT = 1099;
 /**
  * Crée un contrôleur asynchrone sans dépendance au DOM.
  * Ignore toute réponse tardive après une nouvelle recherche, une sélection
- * concurrente ou une déconnexion.
+ * concurrente ou une fermeture du lecteur.
  */
 export function createStudioController(client, onChange = () => {}) {
-  let sessionEpoch = 0;
   let searchEpoch = 0;
   let selectEpoch = 0;
 
   const state = {
-    connected: false,
-    connecting: false,
     busy: false,
-    catalogSource: "search", // "search" | "playlist"
     lastQuery: "",
     searchResults: [],
     searchNext: null,
     selectedTrack: null,
-    playlists: [],
-    playlistsNext: null,
-    selectedPlaylistRef: null,
     errorCode: null,
     errorMessage: null,
-    notice: "Connectez-vous pour rechercher ou consulter vos playlists.",
+    notice: "",
   };
 
   function emit() {
@@ -65,129 +58,24 @@ export function createStudioController(client, onChange = () => {}) {
 
   function getSnapshot() {
     return {
-      connected: state.connected,
-      connecting: state.connecting,
       busy: state.busy,
-      catalogSource: state.catalogSource,
       lastQuery: state.lastQuery,
       searchResults: state.searchResults.slice(),
       searchNext: state.searchNext,
       selectedTrack: state.selectedTrack ? { ...state.selectedTrack } : null,
-      playlists: state.playlists.slice(),
-      playlistsNext: state.playlistsNext,
-      selectedPlaylistRef: state.selectedPlaylistRef,
       errorCode: state.errorCode,
       errorMessage: state.errorMessage,
       notice: state.notice,
     };
   }
 
-  function purgeLocalSession(reasonMessage) {
-    sessionEpoch += 1;
-    searchEpoch += 1;
-    selectEpoch += 1;
-    state.connected = false;
-    state.connecting = false;
-    state.busy = false;
-    state.catalogSource = "search";
-    state.lastQuery = "";
-    state.searchResults = [];
-    state.searchNext = null;
-    state.selectedTrack = null;
-    state.playlists = [];
-    state.playlistsNext = null;
-    state.selectedPlaylistRef = null;
-    state.notice = reasonMessage;
-  }
-
   function applyError(code) {
     const normalized = normalizeErrorCode(code);
     state.errorCode = normalized;
     state.errorMessage = errorMessageFor(normalized);
-    if (normalized === "signed_out") {
-      purgeLocalSession(state.errorMessage);
-    } else {
-      state.busy = false;
-      state.notice = state.errorMessage;
-    }
-    return normalized;
-  }
-
-  async function connect() {
-    if (state.connecting) {
-      return { dropped: true };
-    }
-    const opEpoch = ++sessionEpoch;
-    searchEpoch += 1;
-    selectEpoch += 1;
-    state.busy = true;
-    state.connecting = true;
-    state.errorCode = null;
-    state.errorMessage = null;
-    state.notice = "Terminez la connexion dans votre navigateur.";
-    emit();
-
-    try {
-      await client.connect();
-      if (opEpoch !== sessionEpoch) {
-        return { dropped: true };
-      }
-      state.connected = true;
-      state.connecting = false;
-      state.busy = false;
-      state.notice = "Connecté en lecture seule (mémoire uniquement).";
-      emit();
-      return { ok: true };
-    } catch (err) {
-      if (opEpoch !== sessionEpoch) {
-        return { dropped: true };
-      }
-      state.connecting = false;
-      const code = applyError(err);
-      if (code === "offline") {
-        state.errorMessage =
-          "Connexion impossible : vérifiez la configuration locale OAuth Desktop et votre connexion réseau.";
-        state.notice = state.errorMessage;
-      }
-      emit();
-      return { ok: false, code };
-    }
-  }
-
-  function markConnected() {
-    if (state.connected) {
-      return;
-    }
-    sessionEpoch += 1;
-    state.connected = true;
-    state.connecting = false;
     state.busy = false;
-    state.errorCode = null;
-    state.errorMessage = null;
-    state.notice = "Session restaurée.";
-    emit();
-  }
-
-  async function disconnect() {
-    // Purge locale immédiate pour éviter tout affichage ou sélection périmée.
-    purgeLocalSession("Déconnecté. Résultats, playlists et lecteur purgés.");
-    const opSession = sessionEpoch;
-    state.errorCode = null;
-    state.errorMessage = null;
-    emit();
-
-    try {
-      await client.disconnect();
-      return { ok: true };
-    } catch (err) {
-      if (opSession !== sessionEpoch) {
-        return { dropped: true };
-      }
-      const code = normalizeErrorCode(err);
-      state.notice = "Session locale purgée. " + errorMessageFor(code);
-      emit();
-      return { ok: false, code };
-    }
+    state.notice = state.errorMessage;
+    return normalized;
   }
 
   async function search(rawQuery, cursor = null) {
@@ -203,16 +91,8 @@ export function createStudioController(client, onChange = () => {}) {
       return { ok: false, code: "invalid" };
     }
 
-    if (!state.connected) {
-      applyError("signed_out");
-      emit();
-      return { ok: false, code: "signed_out" };
-    }
-
-    const opSession = sessionEpoch;
     const opSearch = ++searchEpoch;
     state.busy = true;
-    state.catalogSource = "search";
     state.lastQuery = query;
     state.errorCode = null;
     state.errorMessage = null;
@@ -221,7 +101,7 @@ export function createStudioController(client, onChange = () => {}) {
 
     try {
       const page = await client.search(query, cursor);
-      if (opSession !== sessionEpoch || opSearch !== searchEpoch) {
+      if (opSearch !== searchEpoch) {
         return { dropped: true };
       }
       state.busy = false;
@@ -232,7 +112,7 @@ export function createStudioController(client, onChange = () => {}) {
       emit();
       return { ok: true, items: state.searchResults.slice(), next: state.searchNext };
     } catch (err) {
-      if (opSession !== sessionEpoch || opSearch !== searchEpoch) {
+      if (opSearch !== searchEpoch) {
         return { dropped: true };
       }
       const code = applyError(err);
@@ -254,30 +134,23 @@ export function createStudioController(client, onChange = () => {}) {
       emit();
       return { ok: false, code: "unavailable" };
     }
-    if (!state.connected) {
-      applyError("signed_out");
-      emit();
-      return { ok: false, code: "signed_out" };
-    }
-
-    const opSession = sessionEpoch;
     const opSelect = ++selectEpoch;
     state.errorCode = null;
     state.errorMessage = null;
-    state.notice = "Ouverture de « " + track.title + " » dans le lecteur intégré…";
+    state.notice = "Ouverture de « " + track.title + " »…";
     emit();
 
     try {
       await client.select(track.trackRef, bounds);
-      if (opSession !== sessionEpoch || opSelect !== selectEpoch) {
+      if (opSelect !== selectEpoch) {
         return { dropped: true };
       }
       state.selectedTrack = { ...track };
-      state.notice = "Lecteur intégré prêt pour « " + track.title + " ».";
+      state.notice = "Lecture de « " + track.title + " ».";
       emit();
       return { ok: true };
     } catch (err) {
-      if (opSession !== sessionEpoch || opSelect !== selectEpoch) {
+      if (opSelect !== selectEpoch) {
         return { dropped: true };
       }
       const code = applyError(err);
@@ -310,9 +183,6 @@ export function createStudioController(client, onChange = () => {}) {
 
   return Object.freeze({
     getSnapshot,
-    connect,
-    markConnected,
-    disconnect,
     search,
     selectTrack,
     closePlayer,
@@ -333,17 +203,12 @@ function mountStudioUi() {
     renamingPersonalPlaylistId: null,
     playlistFilter: "",
     playlistSort: "order",
-    catalogSource: "search", // "search" | "playlist"
     view: "library", // "library" | "listening"
     localTracks: [],
     localQuery: "",
     audioQuality: "auto",
-    ytmSignedIn: null,
-    ytmWindowOpen: false,
     playback: null,
     pollTimer: null,
-    ytmStatusAt: 0,
-    ytmStatusNote: "",
     seeking: false,
     lyricsTrackRef: null,
     lyrics: null,
@@ -354,20 +219,13 @@ function mountStudioUi() {
     localOriginLabel: "",
     queueCollapsed: true,
     pendingFocusKey: null,
-    playlistNotice: "",
-    playlistsAutoLoadedForSession: false,
     artistQuery: "",
     artistLoading: false,
     artistData: null,
     artistError: "",
     activeAlbum: null,
     failedTrackRef: null,
-    ytLibraryGen: 0,
-    ytLikedVideos: { items: [], next: null, loading: false, error: "", loaded: false },
-    ytSubscriptions: { items: [], next: null, loading: false, error: "", loaded: false },
-    ytTrends: { items: [], next: null, loading: false, error: "", loaded: false },
-    activeRating: { trackRef: null, rating: "unknown", canWrite: false },
-    ratingInFlight: false,
+    trends: { items: [], loading: false, error: "", loaded: false },
   };
 
   const els = {
@@ -377,8 +235,6 @@ function mountStudioUi() {
     searchSubmit: document.getElementById("search-submit"),
     navBackBtn: document.getElementById("nav-back-btn"),
     navForwardBtn: document.getElementById("nav-forward-btn"),
-    accountBadge: document.getElementById("account-badge"),
-    accountToggle: document.getElementById("account-toggle"),
     liveStatus: document.getElementById("live-status"),
     queueToggle: document.getElementById("queue-toggle"),
     queueToggleLabel: document.getElementById("queue-toggle-label"),
@@ -391,8 +247,6 @@ function mountStudioUi() {
     transportExpandBtn: document.getElementById("transport-expand-btn"),
     transportTitle: document.getElementById("transport-title"),
     transportArtist: document.getElementById("transport-artist"),
-    transportYtLike: document.getElementById("transport-yt-like"),
-    transportYtLikeIcon: document.getElementById("transport-yt-like-icon"),
     transportShuffle: document.getElementById("transport-shuffle"),
     transportPrev: document.getElementById("transport-prev"),
     transportPlay: document.getElementById("transport-play"),
@@ -410,7 +264,6 @@ function mountStudioUi() {
     sourceSettingsBtn: document.getElementById("source-settings-btn"),
     importFilesBtn: document.getElementById("import-files-btn"),
     importFolderBtn: document.getElementById("import-folder-btn"),
-    ytmLoginBtn: document.getElementById("ytm-login-btn"),
     openOfficialBtn: document.getElementById("open-official-btn"),
     lyricsPanel: document.getElementById("listening-lyrics-panel"),
     lyricsSourceBadge: document.getElementById("lyrics-source-badge"),
@@ -425,8 +278,6 @@ function mountStudioUi() {
     listeningUpNextTitle: document.getElementById("listening-up-next-title"),
     listeningUpNextArtist: document.getElementById("listening-up-next-artist"),
     playlistsPanel: document.getElementById("playlists-panel"),
-    playlistsCount: document.getElementById("playlists-count"),
-    playlistsBody: document.getElementById("playlists-body"),
     playerSlot: document.getElementById("player-slot"),
     playerSlotThumb: document.getElementById("player-slot-thumb"),
     playerSlotEyebrow: document.getElementById("player-slot-eyebrow"),
@@ -439,7 +290,6 @@ function mountStudioUi() {
     catalogHeading: document.getElementById("catalog-heading"),
     catalogCount: document.getElementById("catalog-count"),
     catalogBody: document.getElementById("catalog-body"),
-    catalogQueueAll: document.querySelector(".js-catalog-queue-all"),
     queuePanel: document.getElementById("queue-panel"),
     queueCount: document.getElementById("queue-count"),
     queueBody: document.getElementById("queue-body"),
@@ -447,65 +297,13 @@ function mountStudioUi() {
     queueSkipLink: document.querySelector('.skip-link[href="#queue-panel"]'),
   };
 
-  function describePlaylistsNotice(plSnap) {
-    if (plSnap.errorMessage) {
-      return plSnap.errorMessage;
-    }
-    if (plSnap.loadingTracks) {
-      return "Chargement de la playlist…";
-    }
-    if (plSnap.loadingLists) {
-      return "Chargement des playlists…";
-    }
-    if (uiState.catalogSource === "playlist" && plSnap.activePlaylistRef) {
-      const prefix = plSnap.activePlaylistTitle ? plSnap.activePlaylistTitle + " : " : "";
-      return prefix + plSnap.tracks.length + " titre(s).";
-    }
-    if (plSnap.playlists.length > 0) {
-      return plSnap.playlists.length + " playlist(s) chargée(s).";
-    }
-    return "";
-  }
-
   const client = createStudioClient();
   const queue = createSessionQueue();
-  const playlists = createPlaylistsController(client, queue, (plSnap) => {
-    if (plSnap.errorCode === "signed_out" && controller.getSnapshot().connected) {
-      uiState.catalogSource = "search";
-      uiState.playlistNotice = "";
-      controller.disconnect();
-      return;
-    }
-    uiState.playlistNotice = describePlaylistsNotice(plSnap);
-    renderAll(controller.getSnapshot());
-  });
+  const playlists = createPlaylistsController(queue, () => renderAll(controller.getSnapshot()));
   const libraryStore = createLibraryStore();
   const personalPlaylists = createPersonalPlaylistsStore();
   let playback = null;
-  const controller = createStudioController(client, (snapshot) => {
-    uiState.playlistNotice = "";
-    if (!snapshot.connected) {
-      uiState.playlistsAutoLoadedForSession = false;
-      resetYoutubeLibraryState();
-      uiState.catalogSource = "search";
-      uiState.localTrack = null;
-      uiState.localOriginLabel = "";
-      uiState.view = "library";
-      if (playback) {
-        playback.reset();
-      }
-      playlists.purge();
-      uiState.playlistNotice = "";
-      renderAll(snapshot);
-      return;
-    }
-    if (!uiState.playlistsAutoLoadedForSession) {
-      uiState.playlistsAutoLoadedForSession = true;
-      playlists.loadPlaylists(null);
-      ensureYoutubeHomeShelves();
-    }
-    renderAll(snapshot);
-  });
+  const controller = createStudioController(client, (snapshot) => renderAll(snapshot));
   let lastSessionSaveMs = 0;
   function persistSession(force = false) {
     const wall = Date.now();
@@ -747,19 +545,6 @@ function mountStudioUi() {
     }
   }
 
-  function renderAccount(snapshot) {
-    els.accountBadge.setAttribute("data-connected", snapshot.connected ? "true" : "false");
-    els.accountBadge.textContent = snapshot.connecting
-      ? "Connexion en cours…"
-      : snapshot.connected ? "Bibliothèque disponible" : "Non connecté";
-    els.accountToggle.setAttribute("aria-pressed", snapshot.connected ? "true" : "false");
-    els.accountToggle.setAttribute("data-connecting", snapshot.connecting ? "true" : "false");
-    els.accountToggle.textContent = snapshot.connecting
-      ? "Annuler la connexion"
-      : snapshot.connected ? "Se déconnecter" : "Se connecter";
-    els.searchSubmit.disabled = snapshot.busy;
-  }
-
   function renderPlayerSlot(snapshot) {
     const activeTrack = uiState.localTrack || snapshot.selectedTrack;
     refreshCover(activeTrack);
@@ -775,9 +560,7 @@ function mountStudioUi() {
       els.playerSlotEyebrow.textContent = "Titre sélectionné";
       els.playerSlotTitle.textContent = "On écoute quoi\u202f?";
       els.playerSlotChannel.hidden = false;
-      els.playerSlotChannel.textContent = snapshot.connected
-        ? "Recherchez un titre ou choisissez une playlist."
-        : "Connectez-vous pour rechercher un titre ou ouvrir vos playlists.";
+      els.playerSlotChannel.textContent = "Recherchez un titre ou choisissez une playlist.";
       if (els.transportTitle) {
         els.transportTitle.textContent = "Aucun titre";
       }
@@ -824,115 +607,27 @@ function mountStudioUi() {
     }
     els.playerClose.disabled = false;
     els.playerClose.hidden = false;
-    if (uiState.activeRating.trackRef !== activeTrack.trackRef) {
-      uiState.activeRating = {
-        trackRef: activeTrack.trackRef,
-        rating: "unknown",
-        canWrite: false,
-      };
-      syncRatingHeart();
-      if (snapshot.connected && activeTrack.trackRef && activeTrack.availability !== "unavailable") {
-        const requestedRef = activeTrack.trackRef;
-        client.trackRating(requestedRef).then((res) => {
-          if (uiState.activeRating.trackRef !== requestedRef) return;
-          uiState.activeRating = res;
-          syncRatingHeart();
-        }).catch(() => {});
-      }
-    } else {
-      syncRatingHeart();
-    }
     updateUpNextPreviews();
   }
 
-  function syncRatingHeart() {
-    if (!els.transportYtLike || !els.transportYtLikeIcon) return;
-    const { rating, canWrite, trackRef } = uiState.activeRating;
-    const isLiked = rating === "like";
-    els.transportYtLikeIcon.textContent = isLiked ? "♥" : "♡";
-    els.transportYtLike.setAttribute("aria-pressed", isLiked ? "true" : "false");
-    els.transportYtLike.disabled = !canWrite || !trackRef;
-    els.transportYtLike.setAttribute(
-      "aria-label",
-      !trackRef
-        ? "Note YouTube indisponible"
-        : canWrite
-          ? (isLiked ? "Retirer le like YouTube" : "Aimer sur YouTube")
-          : (isLiked
-              ? "Aimé sur YouTube (lecture seule · portée D14)"
-              : "Note YouTube en lecture seule (portée D14)")
-    );
-  }
-
-  function resetYoutubeLibraryState() {
-    uiState.ytLibraryGen += 1;
-    uiState.ytLikedVideos = { items: [], next: null, loading: false, error: "", loaded: false };
-    uiState.ytSubscriptions = { items: [], next: null, loading: false, error: "", loaded: false };
-    uiState.ytTrends = { items: [], next: null, loading: false, error: "", loaded: false };
-    uiState.activeRating = { trackRef: null, rating: "unknown", canWrite: false };
-    syncRatingHeart();
-  }
-
-  function loadYoutubeShelf(key, fetcher, options = {}) {
-    const append = Boolean(options && options.append);
-    const bucket = uiState[key];
-    if (!bucket || bucket.loading) return;
-    const gen = uiState.ytLibraryGen;
-    bucket.loading = true;
-    if (!append) bucket.error = "";
-    fetcher()
+  function loadTrends() {
+    const trends = uiState.trends;
+    if (trends.loading) return;
+    trends.loading = true;
+    trends.error = "";
+    client
+      .musicTrends("FR")
       .then((page) => {
-        if (uiState.ytLibraryGen !== gen) return;
-        const incoming = Array.isArray(page && page.items) ? page.items : [];
-        if (append) {
-          const seen = new Set(
-            bucket.items.map((x) => (x && (x.trackId || x.trackRef || x.channelRef || x.title)) || "")
-          );
-          for (const item of incoming) {
-            const id = (item && (item.trackId || item.trackRef || item.channelRef || item.title)) || "";
-            if (id && !seen.has(id)) {
-              seen.add(id);
-              bucket.items.push(item);
-            }
-          }
-        } else {
-          bucket.items = incoming;
-        }
-        bucket.next = page && typeof page.next === "string" && page.next ? page.next : null;
-        bucket.error = "";
-        bucket.loaded = true;
-        bucket.loading = false;
-        if (uiState.source === "home") renderCatalog(controller.getSnapshot());
+        trends.items = page.items;
       })
       .catch((err) => {
-        if (uiState.ytLibraryGen !== gen) return;
-        bucket.loading = false;
-        bucket.loaded = true;
-        if (!append || bucket.items.length === 0) {
-          bucket.error = errorMessageFor(err);
-        } else {
-          els.liveStatus.textContent = "Impossible de charger la suite : " + errorMessageFor(err);
-        }
+        trends.error = errorMessageFor(err);
+      })
+      .finally(() => {
+        trends.loading = false;
+        trends.loaded = true;
         if (uiState.source === "home") renderCatalog(controller.getSnapshot());
       });
-  }
-
-  function ensureYoutubeHomeShelves() {
-    if (!controller.getSnapshot().connected) {
-      if (uiState.ytLikedVideos.loaded || uiState.ytSubscriptions.loaded || uiState.ytTrends.loaded) {
-        resetYoutubeLibraryState();
-      }
-      return;
-    }
-    if (!uiState.ytLikedVideos.loaded && !uiState.ytLikedVideos.loading) {
-      loadYoutubeShelf("ytLikedVideos", () => client.likedVideos());
-    }
-    if (!uiState.ytSubscriptions.loaded && !uiState.ytSubscriptions.loading) {
-      loadYoutubeShelf("ytSubscriptions", () => client.subscriptions());
-    }
-    if (!uiState.ytTrends.loaded && !uiState.ytTrends.loading) {
-      loadYoutubeShelf("ytTrends", () => client.musicTrends("FR"));
-    }
   }
 
   function captureContainerFocus(container) {
@@ -941,50 +636,12 @@ function mountStudioUi() {
       return null;
     }
     return {
-      playlistRef: active.getAttribute("data-playlist-ref"),
       trackRef: active.getAttribute("data-track-ref"),
       trackIndex: active.getAttribute("data-track-index"),
       queueTrackIndex: active.getAttribute("data-queue-track-index"),
       pagination: active.classList.contains("pagination-btn"),
       stateAction: active.classList.contains("btn-text-action"),
     };
-  }
-
-  function restorePlaylistsFocus(saved) {
-    if (!saved || !els.playlistsBody) {
-      return;
-    }
-    let target = null;
-    if (saved.playlistRef) {
-      const buttons = els.playlistsBody.querySelectorAll(".playlist-btn");
-      for (const btn of buttons) {
-        if (btn.getAttribute("data-playlist-ref") === saved.playlistRef && !btn.disabled) {
-          target = btn;
-          break;
-        }
-      }
-    }
-    if (!target && saved.pagination) {
-      const more = els.playlistsBody.querySelector(".pagination-btn:not(:disabled)");
-      if (more) {
-        target = more;
-      } else {
-        const buttons = els.playlistsBody.querySelectorAll(".playlist-btn:not(:disabled)");
-        target = buttons.length > 0 ? buttons[buttons.length - 1] : null;
-      }
-    }
-    if (!target && saved.stateAction) {
-      target =
-        els.playlistsBody.querySelector(".playlist-btn:not(:disabled)") ||
-        els.playlistsBody.querySelector(".btn-text-action:not(:disabled)");
-    }
-    if (!target) {
-      target =
-        els.playlistsBody.querySelector("button:not(:disabled)") || els.playlistsPanel;
-    }
-    if (target) {
-      target.focus();
-    }
   }
 
   function restoreCatalogFocus(saved) {
@@ -1033,91 +690,6 @@ function mountStudioUi() {
     if (target) {
       target.focus();
     }
-  }
-
-  function renderPlaylists(snapshot) {
-    const savedFocus = captureContainerFocus(els.playlistsBody);
-    clearChildren(els.playlistsBody);
-    const plSnap = playlists.getSnapshot();
-    els.playlistsCount.textContent = String(plSnap.playlists.length);
-    if (els.playlistsPanel) {
-      els.playlistsPanel.setAttribute("aria-busy", plSnap.loadingLists ? "true" : "false");
-    }
-
-    if (!snapshot.connected) {
-      els.playlistsBody.appendChild(el("p", "rail-note", "Vos playlists YouTube apparaîtront ici après connexion."));
-      restorePlaylistsFocus(savedFocus);
-      return;
-    }
-
-    if (plSnap.errorMessage) {
-      els.playlistsBody.appendChild(
-        createErrorCard(
-          "Playlists indisponibles",
-          plSnap.errorMessage,
-          "Réessayer",
-          () => playlists.loadPlaylists(null)
-        )
-      );
-      restorePlaylistsFocus(savedFocus);
-      return;
-    }
-
-    if (plSnap.playlists.length === 0) {
-      els.playlistsBody.appendChild(
-        createStateCard(
-          plSnap.loadingLists ? "Chargement…" : "Aucune playlist",
-          plSnap.loadingLists
-            ? "Récupération automatique de vos playlists."
-            : "Aucune playlist trouvée sur ce compte.",
-          plSnap.loadingLists ? null : "Actualiser",
-          plSnap.loadingLists ? null : () => playlists.loadPlaylists(null)
-        )
-      );
-      restorePlaylistsFocus(savedFocus);
-      return;
-    }
-
-    const list = el("ul", "playlist-list");
-    for (const pl of plSnap.playlists) {
-      const li = document.createElement("li");
-      const btn = el("button", "playlist-btn");
-      btn.type = "button";
-      btn.setAttribute("data-playlist-ref", pl.playlistRef);
-      const isSelected =
-        uiState.catalogSource === "playlist" && plSnap.activePlaylistRef === pl.playlistRef;
-      btn.setAttribute("aria-current", isSelected ? "true" : "false");
-      const thumbNode = createThumb(pl.thumbnail, "thumb-playlist");
-      btn.appendChild(thumbNode || createPlaylistIcon());
-      btn.appendChild(el("span", "playlist-title", pl.title));
-      btn.addEventListener("click", () => {
-        setView("library");
-        uiState.source = "youtube";
-        uiState.catalogSource = "playlist";
-        syncSourceNav();
-        playlists.openPlaylist(pl.playlistRef, null);
-      });
-      li.appendChild(btn);
-      list.appendChild(li);
-    }
-    els.playlistsBody.appendChild(list);
-
-    if (plSnap.playlistsNext) {
-      const moreBtn = el("button", "btn-text-action pagination-btn", "Charger plus de playlists");
-      moreBtn.type = "button";
-      moreBtn.disabled = plSnap.loadingLists;
-      moreBtn.addEventListener("click", () => playlists.loadPlaylists(plSnap.playlistsNext));
-      els.playlistsBody.appendChild(moreBtn);
-    }
-
-    els.playlistsBody.appendChild(
-      el(
-        "p",
-        "session-hint",
-        "Lecture seule en mémoire. Pour révoquer un accès Google, ouvrez les paramètres de votre compte."
-      )
-    );
-    restorePlaylistsFocus(savedFocus);
   }
 
   function addToQueue(track) {
@@ -1318,7 +890,6 @@ function mountStudioUi() {
 
     if (pb.currentTrack && (pb.activeProvider === "local" || pb.activeProvider === "youtube_music")) {
       const t = pb.currentTrack;
-      refreshCover(pb.currentTrack || uiState.localTrack);
       const isYtm = pb.activeProvider === "youtube_music";
       const prevTrack = uiState.localTrack;
       const keepPrev = isYtm && prevTrack && (!t.title || t.title.trim().length === 0);
@@ -1345,6 +916,7 @@ function mountStudioUi() {
         thumbnail: currentThumb,
         availability: t.availability || "candidate",
       };
+      refreshCover(isYtm ? uiState.localTrack : t);
       uiState.localOriginLabel = t.album
         ? t.album
         : isYtm
@@ -1467,34 +1039,13 @@ function mountStudioUi() {
     }
     if (els.playerMetaNote) {
       const isYtm = pb.activeProvider === "youtube_music";
-      if (isYtm && !isPlaying) {
-        const now = Date.now();
-        if (now - uiState.ytmStatusAt > 1200) {
-          uiState.ytmStatusAt = now;
-          client.ytmStatus().then((s) => {
-            if (!s) return;
-            if (typeof s.signedIn === "boolean") {
-              uiState.ytmSignedIn = s.signedIn;
-              syncSourceNav();
-            }
-            if (s.host && s.host.includes("consent.")) {
-              uiState.ytmStatusNote = "Cookies à valider dans la fenêtre YouTube Music";
-            } else if ((s.host && s.host.includes("accounts.")) || s.signedIn === false) {
-              uiState.ytmStatusNote = "Connexion requise une seule fois dans la fenêtre YouTube Music";
-            } else {
-              uiState.ytmStatusNote = isLoading ? "Chargement YouTube Music…" : "YouTube Music en pause";
-            }
-            if (els.playerMetaNote && uiState.playback && uiState.playback.activeProvider === "youtube_music" && uiState.playback.status !== "playing") {
-              els.playerMetaNote.textContent = uiState.ytmStatusNote;
-            }
-          }).catch(() => {});
-        }
-      }
       els.playerMetaNote.textContent = !pb.currentTrack
         ? "Aucun titre en lecture"
         : caps.playPause
           ? isYtm
-            ? isPlaying ? "Lecture YouTube Music active" : (uiState.ytmStatusNote || (isLoading ? "Chargement YouTube Music…" : "YouTube Music en pause"))
+            ? pb.errorCode
+              ? errorMessageFor(pb.errorCode)
+              : isPlaying ? "Lecture en cours" : isLoading ? "Chargement…" : "En pause"
             : isPlaying ? "Lecture audio locale active" : "Audio local en pause"
           : "Lecture audio indisponible pour cette source";
     }
@@ -1508,7 +1059,6 @@ function mountStudioUi() {
     historyTab: uiState.historyTab,
     activePersonalPlaylistId: uiState.activePersonalPlaylistId,
     artistQuery: uiState.artistQuery,
-    catalogSource: uiState.catalogSource,
     libraryFilter: uiState.libraryFilter,
     scrollTop: 0,
   });
@@ -1534,7 +1084,6 @@ function mountStudioUi() {
       historyTab: uiState.historyTab,
       activePersonalPlaylistId: uiState.activePersonalPlaylistId,
       artistQuery: uiState.artistQuery,
-      catalogSource: uiState.catalogSource,
       libraryFilter: uiState.libraryFilter,
       scrollTop: 0,
     });
@@ -1549,7 +1098,6 @@ function mountStudioUi() {
       uiState.source = entry.source;
       uiState.historyTab = entry.historyTab;
       uiState.activePersonalPlaylistId = entry.activePersonalPlaylistId;
-      uiState.catalogSource = entry.catalogSource;
       uiState.libraryFilter = entry.libraryFilter || "";
       if (entry.source === "artist" && entry.artistQuery && entry.artistQuery !== uiState.artistQuery) {
         openArtist(entry.artistQuery, { skipHistory: true });
@@ -1635,36 +1183,25 @@ function mountStudioUi() {
     if (els.openOfficialBtn) {
       els.openOfficialBtn.hidden = !uiState.failedTrackRef;
     }
-    if (els.ytmLoginBtn) {
-      const needsLogin = uiState.ytmSignedIn === false;
-      els.ytmLoginBtn.hidden = !needsLogin || (uiState.source !== "youtube" && uiState.source !== "home");
-    }
   }
 
   function renderHomeCatalog(snapshot) {
     clearChildren(els.catalogBody);
     els.catalogHeading.textContent = "Accueil";
-    const plSnap = playlists.getSnapshot();
     const recentTracks = libraryStore.getRecent(12);
     const favTracks = libraryStore.getFavorites();
     const myPlaylists = personalPlaylists.list();
     const activeTrack = uiState.localTrack || snapshot.selectedTrack || libraryStore.getLastTrack();
     const totalItems =
-      plSnap.playlists.length +
       myPlaylists.length +
       recentTracks.length +
       favTracks.length +
       (activeTrack ? 1 : 0);
     els.catalogCount.textContent = totalItems > 0 ? String(totalItems) : "";
-    els.catalogPanel.setAttribute("aria-busy", plSnap.loadingLists ? "true" : "false");
-    if (els.catalogQueueAll) {
-      els.catalogQueueAll.hidden = true;
-    }
+    els.catalogPanel.setAttribute("aria-busy", "false");
 
     const welcome = createWelcome({
-      connected: snapshot.connected, busy: snapshot.busy, loading: plSnap.loadingLists,
       hasContent: totalItems > 0,
-      connect: () => controller.connect(),
       explore: () => els.sourceYtBtn.click(),
       collection: openCollection,
     });
@@ -1688,14 +1225,10 @@ function mountStudioUi() {
         meta.appendChild(el("span", "home-resume-sub", stripTrailingTopic(activeTrack.artist || activeTrack.channel)));
       }
       resumeBtn.appendChild(meta);
-      resumeBtn.appendChild(el("span", "home-resume-cta", uiState.localTrack ? "Écoute" : snapshot.connected ? "Relancer" : "Connexion"));
+      resumeBtn.appendChild(el("span", "home-resume-cta", uiState.localTrack ? "Écoute" : "Relancer"));
       resumeBtn.addEventListener("click", async () => {
         if (uiState.localTrack && uiState.localTrack.trackRef === activeTrack.trackRef) {
           setView("listening");
-          return;
-        }
-        if (!snapshot.connected) {
-          await controller.connect();
           return;
         }
         const entry = playback.ensureInQueue(activeTrack, { position: "next" });
@@ -1710,35 +1243,6 @@ function mountStudioUi() {
       });
       section.appendChild(resumeBtn);
       welcome.querySelector(".spotlight-copy").appendChild(section);
-    }
-
-    if (plSnap.playlists.length > 0) {
-      const section = el("section", "home-section");
-      section.appendChild(el("h3", "home-section-title", "Vos playlists"));
-      const grid = el("div", "home-grid");
-      plSnap.playlists.slice(0, 12).forEach((pl) => {
-        const card = el("button", "home-card");
-        card.type = "button";
-        const thumb = createThumb(pl.thumbnail, "thumb-home-card");
-        if (thumb) {
-          card.appendChild(thumb);
-        } else {
-          const placeholder = el("span", "home-card-placeholder");
-          placeholder.appendChild(createPlaylistIcon());
-          card.appendChild(placeholder);
-        }
-        card.appendChild(el("span", "home-card-title", pl.title));
-        card.appendChild(el("span", "home-card-sub", "Playlist"));
-        card.addEventListener("click", () => {
-          uiState.source = "youtube";
-          uiState.catalogSource = "playlist";
-          syncSourceNav();
-          playlists.openPlaylist(pl.playlistRef, null);
-        });
-        grid.appendChild(card);
-      });
-      section.appendChild(grid);
-      els.catalogBody.appendChild(section);
     }
 
     if (recentTracks.length > 0) {
@@ -1924,141 +1428,44 @@ function mountStudioUi() {
       els.catalogBody.appendChild(favSection);
     }
 
-    if (controller.getSnapshot().connected) {
-      ensureYoutubeHomeShelves();
-      const renderTrackShelf = (title, bucket, retryFn, loadMoreFn, subFallback) => {
-        if (!bucket.error && bucket.items.length === 0) return;
-        const sec = el("section", "home-section");
-        const head = el("div", "home-section-head");
-        head.appendChild(el("h3", "home-section-title", title));
-        if (bucket.next && typeof loadMoreFn === "function" && !bucket.error) {
-          const moreBtn = el(
-            "button",
-            "btn-header-action pagination-btn",
-            bucket.loading ? "Chargement…" : "Charger plus"
-          );
-          moreBtn.type = "button";
-          moreBtn.disabled = bucket.loading;
-          moreBtn.addEventListener("click", loadMoreFn);
-          head.appendChild(moreBtn);
-        }
-        sec.appendChild(head);
-        if (bucket.error) {
-          sec.appendChild(createErrorCard(title, bucket.error, "Réessayer", retryFn));
-        } else {
-          const grid = el("div", "home-grid");
-          bucket.items.forEach((entry) => {
-            const card = el("button", "home-card");
-            card.type = "button";
-            const thumb = createThumb(entry.thumbnail, "thumb-home-card");
-            if (thumb) {
-              card.appendChild(thumb);
-            } else {
-              const placeholder = el("span", "home-card-placeholder");
-              placeholder.appendChild(createPlaylistIcon());
-              card.appendChild(placeholder);
-            }
-            card.appendChild(el("span", "home-card-title", entry.title || "Titre"));
-            card.appendChild(
-              el(
-                "span",
-                "home-card-sub",
-                stripTrailingTopic(entry.channel || "") || subFallback
-              )
-            );
-            card.addEventListener("click", async () => {
-              const qEntry = playback.ensureInQueue(entry, { position: "next" });
-              await playback.selectEntry(entry, {
-                entryId: qEntry ? qEntry.entryId : null,
-                originLabel: title,
-                recordHistory: true,
-              });
-              renderQueue();
+    const trends = uiState.trends;
+    if (!trends.loaded) loadTrends();
+    if (trends.error || trends.items.length > 0) {
+      const title = "Tendances musique · France";
+      const section = el("section", "home-section");
+      section.appendChild(el("h3", "home-section-title", title));
+      if (trends.error) {
+        section.appendChild(createErrorCard(title, trends.error, "Réessayer", loadTrends));
+      } else {
+        const grid = el("div", "home-grid");
+        trends.items.forEach((track) => {
+          const card = el("button", "home-card");
+          card.type = "button";
+          card.disabled = track.availability === "unavailable";
+          const thumb = createThumb(track.thumbnail, "thumb-home-card");
+          if (thumb) {
+            card.appendChild(thumb);
+          } else {
+            const placeholder = el("span", "home-card-placeholder");
+            placeholder.appendChild(createPlaylistIcon());
+            card.appendChild(placeholder);
+          }
+          card.appendChild(el("span", "home-card-title", track.title || "Titre"));
+          card.appendChild(el("span", "home-card-sub", stripTrailingTopic(track.channel || "")));
+          card.addEventListener("click", async () => {
+            const entry = playback.ensureInQueue(track, { position: "next" });
+            await playback.selectEntry(track, {
+              entryId: entry ? entry.entryId : null,
+              originLabel: title,
+              recordHistory: true,
             });
-            grid.appendChild(card);
+            renderQueue();
           });
-          sec.appendChild(grid);
-        }
-        els.catalogBody.appendChild(sec);
-      };
-
-      renderTrackShelf(
-        "Vidéos aimées sur YouTube",
-        uiState.ytLikedVideos,
-        () => loadYoutubeShelf("ytLikedVideos", () => client.likedVideos()),
-        uiState.ytLikedVideos.next
-          ? () =>
-              loadYoutubeShelf(
-                "ytLikedVideos",
-                () => client.likedVideos(uiState.ytLikedVideos.next),
-                { append: true }
-              )
-          : null,
-        "YouTube"
-      );
-
-      if (uiState.ytSubscriptions.error || uiState.ytSubscriptions.items.length > 0) {
-        const subSec = el("section", "home-section");
-        const subHead = el("div", "home-section-head");
-        subHead.appendChild(el("h3", "home-section-title", "Abonnements YouTube"));
-        if (uiState.ytSubscriptions.next && !uiState.ytSubscriptions.error) {
-          const moreSubBtn = el(
-            "button",
-            "btn-header-action pagination-btn",
-            uiState.ytSubscriptions.loading ? "Chargement…" : "Charger plus"
-          );
-          moreSubBtn.type = "button";
-          moreSubBtn.disabled = uiState.ytSubscriptions.loading;
-          moreSubBtn.addEventListener("click", () =>
-            loadYoutubeShelf(
-              "ytSubscriptions",
-              () => client.subscriptions(uiState.ytSubscriptions.next),
-              { append: true }
-            )
-          );
-          subHead.appendChild(moreSubBtn);
-        }
-        subSec.appendChild(subHead);
-        if (uiState.ytSubscriptions.error) {
-          subSec.appendChild(
-            createErrorCard(
-              "Abonnements YouTube",
-              uiState.ytSubscriptions.error,
-              "Réessayer",
-              () => loadYoutubeShelf("ytSubscriptions", () => client.subscriptions())
-            )
-          );
-        } else {
-          const grid = el("div", "home-grid artist-shelf");
-          uiState.ytSubscriptions.items.forEach((ch) => {
-            const card = el("button", "home-card");
-            card.type = "button";
-            const thumb = createThumb(ch.thumbnail, "thumb-home-card");
-            if (thumb) {
-              card.appendChild(thumb);
-            } else {
-              const placeholder = el("span", "home-card-placeholder");
-              placeholder.appendChild(createPlaylistIcon());
-              card.appendChild(placeholder);
-            }
-            const cleanName = stripTrailingTopic(ch.title || "Chaîne");
-            card.appendChild(el("span", "home-card-title", cleanName));
-            card.appendChild(el("span", "home-card-sub", "Chaîne YouTube"));
-            card.addEventListener("click", () => openArtist(cleanName));
-            grid.appendChild(card);
-          });
-          subSec.appendChild(grid);
-        }
-        els.catalogBody.appendChild(subSec);
+          grid.appendChild(card);
+        });
+        section.appendChild(grid);
       }
-
-      renderTrackShelf(
-        "Tendances musique · FR (YouTube)",
-        uiState.ytTrends,
-        () => loadYoutubeShelf("ytTrends", () => client.musicTrends("FR")),
-        null,
-        "Tendances YouTube"
-      );
+      els.catalogBody.appendChild(section);
     }
 
     finishShelves(els.catalogBody);
@@ -2081,12 +1488,8 @@ function mountStudioUi() {
   }
 
   function renderSettingsCatalog() {
-    const snap = controller.getSnapshot();
     renderSettingsView({
       els,
-      connected: snap.connected,
-      ytmSignedIn: uiState.ytmSignedIn,
-      ytmWindowOpen: uiState.ytmWindowOpen,
       independentPrefs: loadIndependentPrefs(),
       onSaveIndependentPrefs: (next) => {
         try {
@@ -2109,22 +1512,6 @@ function mountStudioUi() {
           els.liveStatus.textContent = "Préférences indépendantes réinitialisées.";
         } catch (_err) {
           els.liveStatus.textContent = "Impossible de réinitialiser les préférences.";
-        }
-      },
-      onConnect: () => controller.connect(),
-      onDisconnect: () => controller.disconnect(),
-      onOpenYtmLogin: async () => {
-        try {
-          await client.ytmOpenLogin();
-          uiState.ytmWindowOpen = true;
-          els.liveStatus.textContent = "Fenêtre YouTube Music ouverte.";
-          if (uiState.source === "settings") {
-            renderSettingsCatalog();
-          }
-          setTimeout(syncInitialYtmStatus, 1800);
-          setTimeout(syncInitialYtmStatus, 4500);
-        } catch (_err) {
-          els.liveStatus.textContent = "Impossible d’ouvrir la fenêtre YouTube Music.";
         }
       },
     });
@@ -2184,9 +1571,6 @@ function mountStudioUi() {
       ? "Musique locale · « " + uiState.localQuery + " »"
       : "Bibliothèque locale";
     els.catalogCount.textContent = String(uiState.localTracks.length);
-    if (els.catalogQueueAll) {
-      els.catalogQueueAll.hidden = true;
-    }
     if (uiState.localTracks.length === 0) {
       els.catalogBody.appendChild(
         createStateCard(
@@ -2578,7 +1962,6 @@ function mountStudioUi() {
       onSearchArtist: (name) => {
         els.searchInput.value = name;
         uiState.source = "youtube";
-        uiState.catalogSource = "search";
         snapshotNavState();
         syncSourceNav();
         controller.search(name, null);
@@ -2687,57 +2070,25 @@ function mountStudioUi() {
       return;
     }
     const savedFocus = captureContainerFocus(els.catalogBody);
-    const queueAllHadFocus = document.activeElement === els.catalogQueueAll;
     clearChildren(els.catalogBody);
-    const plSnap = playlists.getSnapshot();
-    const isPlaylist = uiState.catalogSource === "playlist";
-    const items = isPlaylist ? plSnap.tracks : snapshot.searchResults;
-    const nextCursor = isPlaylist ? plSnap.tracksNext : snapshot.searchNext;
-    const errorMessage = isPlaylist ? plSnap.errorMessage : snapshot.errorMessage;
-    const errorCode = isPlaylist ? plSnap.errorCode : snapshot.errorCode;
-    const isBusy = isPlaylist ? plSnap.loadingTracks : snapshot.busy;
+    const items = snapshot.searchResults;
+    const nextCursor = snapshot.searchNext;
+    const { errorMessage, busy: isBusy } = snapshot;
 
     if (els.catalogPanel) {
       els.catalogPanel.setAttribute("aria-busy", isBusy ? "true" : "false");
     }
-    if (els.catalogQueueAll) {
-      els.catalogQueueAll.hidden = !(isPlaylist && items.length > 0 && !errorMessage);
-      if (queueAllHadFocus && els.catalogQueueAll.hidden && els.catalogPanel) {
-        els.catalogPanel.focus();
-      }
-    }
-
-    els.catalogHeading.textContent = isPlaylist
-      ? plSnap.activePlaylistTitle || "Playlist"
-      : "Résultats";
+    els.catalogHeading.textContent = "Résultats";
 
     if (errorMessage) {
       els.catalogCount.textContent = "0";
-      const canRetry =
-        errorCode === "signed_out" ||
-        (errorCode === "offline" && !snapshot.connected) ||
-        (isPlaylist && Boolean(plSnap.activePlaylistRef)) ||
-        (!isPlaylist && Boolean(snapshot.lastQuery));
-      const errTitle =
-        errorCode === "offline" && !snapshot.connected
-          ? "Connexion impossible"
-          : "Action impossible";
+      const canRetry = Boolean(snapshot.lastQuery);
       els.catalogBody.appendChild(
         createErrorCard(
-          errTitle,
+          "Action impossible",
           errorMessage,
-          canRetry ? (errorCode === "signed_out" ? "Se connecter" : "Réessayer") : null,
-          canRetry
-            ? () => {
-                if (errorCode === "signed_out" || (errorCode === "offline" && !snapshot.connected)) {
-                  controller.connect();
-                } else if (isPlaylist && plSnap.activePlaylistRef) {
-                  playlists.openPlaylist(plSnap.activePlaylistRef, null);
-                } else if (snapshot.lastQuery) {
-                  controller.search(snapshot.lastQuery);
-                }
-              }
-            : null
+          canRetry ? "Réessayer" : null,
+          canRetry ? () => controller.search(snapshot.lastQuery) : null
         )
       );
       restoreCatalogFocus(savedFocus);
@@ -2748,7 +2099,7 @@ function mountStudioUi() {
       els.catalogCount.textContent = "…";
       els.catalogBody.appendChild(
         createStateCard(
-          isPlaylist ? "Chargement…" : "Recherche en cours…",
+          "Recherche en cours…",
           "Récupération des titres.",
           null,
           null
@@ -2760,30 +2111,12 @@ function mountStudioUi() {
 
     if (items.length === 0) {
       els.catalogCount.textContent = "0";
-      if (!isPlaylist && !snapshot.connected) {
-        els.catalogBody.appendChild(
-          createStateCard(
-            "Trouvez votre prochain morceau",
-            "Connectez-vous pour rechercher un titre ou parcourir vos playlists.",
-            null,
-            null
-          )
-        );
-        restoreCatalogFocus(savedFocus);
-        return;
-      }
       els.catalogBody.appendChild(
         createStateCard(
-          isPlaylist
-            ? "Playlist vide"
-            : snapshot.lastQuery
-              ? "Aucun résultat"
-              : "Trouvez votre prochain morceau",
-          isPlaylist
-            ? "Aucun titre disponible dans cette playlist."
-            : snapshot.lastQuery
-              ? "Essayez un autre titre ou un nom d’artiste."
-              : "Saisissez un titre ou un nom d’artiste dans la recherche.",
+          snapshot.lastQuery ? "Aucun résultat" : "Trouvez votre prochain morceau",
+          snapshot.lastQuery
+            ? "Essayez un autre titre ou un nom d’artiste."
+            : "Saisissez un titre ou un nom d’artiste dans la recherche.",
           null,
           null
         )
@@ -2844,11 +2177,9 @@ function mountStudioUi() {
       }
 
       mainBtn.addEventListener("click", async () => {
-        const originLabel = isPlaylist && plSnap.activePlaylistTitle
-          ? "Dans " + plSnap.activePlaylistTitle
-          : snapshot.lastQuery
-            ? "Recherche · " + snapshot.lastQuery
-            : "YouTube Music";
+        const originLabel = snapshot.lastQuery
+          ? "Recherche · " + snapshot.lastQuery
+          : "Recherche";
         const prevTrack = uiState.localTrack;
         const prevOrigin = uiState.localOriginLabel;
         const entry = playback.ensureInQueue(track, { position: "next" });
@@ -2916,7 +2247,7 @@ function mountStudioUi() {
         li.appendChild(addPlSel);
       }
       bindTrackContextMenu(li, track, {
-        originLabel: uiState.catalogSource === "playlist" ? "Playlist" : "Recherche",
+        originLabel: "Recherche",
       });
 
       const playNextBtn = el("button", "track-queue-btn", "↳");
@@ -2948,13 +2279,7 @@ function mountStudioUi() {
       const moreBtn = el("button", "btn-text-action pagination-btn", "Charger la suite");
       moreBtn.type = "button";
       moreBtn.disabled = isBusy;
-      moreBtn.addEventListener("click", () => {
-        if (isPlaylist && plSnap.activePlaylistRef) {
-          playlists.openPlaylist(plSnap.activePlaylistRef, nextCursor);
-        } else {
-          controller.search(snapshot.lastQuery, nextCursor);
-        }
-      });
+      moreBtn.addEventListener("click", () => controller.search(snapshot.lastQuery, nextCursor));
       els.catalogBody.appendChild(moreBtn);
     }
     restoreCatalogFocus(savedFocus);
@@ -3200,11 +2525,9 @@ function mountStudioUi() {
   }
 
   function renderAll(snapshot) {
-    els.liveStatus.textContent = uiState.playlistNotice || snapshot.notice;
-    if (els.liveStatus.textContent === "Connectez-vous pour rechercher ou consulter vos playlists.") els.liveStatus.textContent = "";
-    renderAccount(snapshot);
+    els.liveStatus.textContent = snapshot.notice;
+    els.searchSubmit.disabled = snapshot.busy;
     renderPlayerSlot(snapshot);
-    renderPlaylists(snapshot);
     renderCatalog(snapshot);
     renderQueue();
   }
@@ -3221,8 +2544,6 @@ function mountStudioUi() {
       return;
     }
     uiState.source = "youtube";
-    uiState.catalogSource = "search";
-    uiState.playlistNotice = "";
     snapshotNavState();
     syncSourceNav();
     controller.search(els.searchInput.value, null);
@@ -3250,7 +2571,6 @@ function mountStudioUi() {
   if (els.sourceYtBtn) {
     els.sourceYtBtn.addEventListener("click", () => {
       uiState.source = "youtube";
-      uiState.catalogSource = "search";
       snapshotNavState();
       syncSourceNav();
       renderCatalog(controller.getSnapshot());
@@ -3279,35 +2599,6 @@ function mountStudioUi() {
   if (els.importFolderBtn) {
     els.importFolderBtn.addEventListener("click", () => handleImport("folder"));
   }
-  if (els.transportYtLike) {
-    els.transportYtLike.addEventListener("click", async () => {
-      const { trackRef, rating, canWrite } = uiState.activeRating;
-      if (!trackRef || !canWrite || uiState.ratingInFlight) return;
-      const prevRating = rating;
-      const nextRating = rating === "like" ? "none" : "like";
-      uiState.ratingInFlight = true;
-      uiState.activeRating = { trackRef, rating: nextRating, canWrite };
-      syncRatingHeart();
-      try {
-        const res = await client.setTrackRating(trackRef, nextRating);
-        if (uiState.activeRating.trackRef !== trackRef) return;
-        uiState.activeRating = res;
-        els.liveStatus.textContent =
-          res.rating === "like"
-            ? "Titre ajouté à vos likes YouTube."
-            : "Like YouTube retiré.";
-      } catch (err) {
-        if (uiState.activeRating.trackRef !== trackRef) return;
-        uiState.activeRating = { trackRef, rating: prevRating, canWrite };
-        els.liveStatus.textContent =
-          "Impossible de mettre à jour le like YouTube : " + errorMessageFor(err);
-      } finally {
-        uiState.ratingInFlight = false;
-        syncRatingHeart();
-      }
-    });
-  }
-
   if (els.openOfficialBtn) {
     els.openOfficialBtn.addEventListener("click", async () => {
       if (!uiState.failedTrackRef) return;
@@ -3320,16 +2611,6 @@ function mountStudioUi() {
     });
   }
 
-  if (els.ytmLoginBtn) {
-    els.ytmLoginBtn.addEventListener("click", async () => {
-      try {
-        await client.ytmOpenLogin();
-        els.liveStatus.textContent = "Fenêtre de connexion YouTube Music ouverte. Connectez-vous puis fermez-la.";
-      } catch (_err) {
-        els.liveStatus.textContent = "Impossible d’ouvrir la session YouTube Music.";
-      }
-    });
-  }
   if (els.transportPlay) {
     els.transportPlay.addEventListener("click", async () => {
       try {
@@ -3409,15 +2690,6 @@ function mountStudioUi() {
       }
     });
   }
-
-  els.accountToggle.addEventListener("click", () => {
-    const { connected, connecting } = controller.getSnapshot();
-    if (connected || connecting) {
-      controller.disconnect();
-    } else {
-      controller.connect();
-    }
-  });
 
   els.playerClose.addEventListener("click", closeLocalPlayer);
 
@@ -3523,19 +2795,6 @@ function mountStudioUi() {
     }
   });
 
-  if (els.catalogQueueAll) {
-    els.catalogQueueAll.addEventListener("click", () => {
-      const res = playlists.prepareQueueFromPlaylist({ replace: false });
-      const suffix =
-        res.unavailableCount > 0
-          ? " (" + res.unavailableCount + " indisponible(s) signalée(s))"
-          : "";
-      els.liveStatus.textContent =
-        res.added + " titre(s) ajouté(s) à la file" + suffix + ".";
-      renderQueue();
-    });
-  }
-
   if (els.queueNextAction) {
     els.queueNextAction.addEventListener("click", handleManualNext);
   }
@@ -3619,7 +2878,7 @@ function mountStudioUi() {
     syncQueueLayout();
   });
 
-  // Restauration de session persistante (sans lecture automatique ni jeton OAuth).
+  // Restauration de session persistante (sans lecture automatique).
   const savedSession = libraryStore.loadSession();
   if (savedSession) {
     if (Array.isArray(savedSession.queueEntries) && savedSession.queueEntries.length > 0 && queue.snapshot().entries.length === 0) {
@@ -3644,40 +2903,6 @@ function mountStudioUi() {
   syncSourceNav();
   renderQueue();
   renderAll(controller.getSnapshot());
-  function syncInitialYtmStatus() {
-    client.ytmStatus().then((s) => {
-      if (!s) return;
-      let changed = false;
-      if (typeof s.windowOpen === "boolean" && uiState.ytmWindowOpen !== s.windowOpen) {
-        uiState.ytmWindowOpen = s.windowOpen;
-        changed = true;
-      }
-      if (typeof s.signedIn === "boolean" && uiState.ytmSignedIn !== s.signedIn) {
-        uiState.ytmSignedIn = s.signedIn;
-        changed = true;
-      }
-      if (changed) {
-        syncSourceNav();
-        if (uiState.source === "settings") {
-          renderSettingsCatalog();
-        }
-      }
-    }).catch(() => {});
-  }
-  setTimeout(syncInitialYtmStatus, 1800);
-  setTimeout(syncInitialYtmStatus, 5000);
-
-  if (typeof client.restoreSession === "function") {
-    client
-      .restoreSession()
-      .then((res) => {
-        if (res && res.status === "connected" && !controller.getSnapshot().connected) {
-          controller.markConnected();
-          ensureYoutubeHomeShelves();
-        }
-      })
-      .catch(() => {});
-  }
   client.playerState().then(applyPlaybackState).catch(() => {});
 }
 

@@ -21,8 +21,9 @@ RMusic vise à offrir une **interface musicale desktop unifiée** (façon lecteu
 
 - **`LocalAudioProvider`** : moteur de lecture audio local complet (MP3, FLAC, M4A, AAC, WAV, OGG, Opus), bibliothèque persistante, métadonnées & pochettes intégrées (`data:` URI), recherche, file d'attente, historique, reprise de lecture, paroles synchronisées **LRC** et contrôles multimédias Windows (SMTC).
 - **`YouTubeMusicProvider`** :
-  - Catalogue (recherche, playlists personnelles et pistes) via l'API officielle **YouTube Data API v3** (`youtube.readonly`, OAuth PKCE S256, jeton conservé **en mémoire Rust uniquement**).
-  - Lecture via le client web officiel `music.youtube.com` hébergé dans une WebView dédiée (profil WebView2 persistant, préchauffée en arrière-plan après l'ouverture du Studio, aucune lecture de cookies ni extraction de flux).
+  - Recherche et tendances publiques de YouTube Music, **sans compte ni clé Google**.
+  - Lecture des flux audio publics par le moteur Rust, sans téléchargement ni contournement de DRM ou de Premium.
+  - Usage non officiel, contraire aux conditions d'utilisation de YouTube : il peut cesser de fonctionner à tout moment.
 
 > **État actuel (`0.1.8.1`, branche `ytm-session-bridge`)**
 > Le prototype est fonctionnel localement sous Windows 11 (empaqueté en MSIX de test). Aucune release publique n'est encore publiée.
@@ -48,11 +49,10 @@ RMusic vise à offrir une **interface musicale desktop unifiée** (façon lecteu
 - Intégration aux touches multimédias Windows 11 (**SMTC**).
 
 ### YouTube Music (non officiel)
-- OAuth Google Desktop (PKCE S256, portée unique `https://www.googleapis.com/auth/youtube.readonly`).
-- Recherche, parcours des playlists et chargement de leurs titres (transport HTTPS Rustls strict, hôtes et chemins limités).
-- Pont de lecture sur `music.youtube.com` (préchauffage en arrière-plan, ouverture unique si déconnecté, masquage automatique après connexion, bascule de piste sans popup `beforeunload`).
-- Page **Accueil** (playlists YouTube réelles, historique local récent, titres locaux).
-- Page **Paramètres** (qualité audio persistante `settings.json` réappliquée au lecteur en arrière-plan, gestion de la session YouTube Music).
+- Recherche paginée et tendances musicales, sans connexion.
+- Lecture, pause, déplacement, volume, file d'attente, aléatoire et répétition.
+- Page **Accueil** (reprise, écoutes récentes, favoris, playlists RMusic, tendances).
+- Page **Paramètres** (raccourcis et préférences de découverte).
 
 ### Interface Studio (`ui/`)
 - Vanilla HTML / CSS / ES Modules (aucun framework ni bundler).
@@ -73,8 +73,10 @@ RMusic/
 │   │   ├── local_library.rs    # Bibliothèque locale persistante, tags & pochettes
 │   │   ├── local_commands.rs   # Commandes IPC audio local & lecteur unifié
 │   │   ├── lyrics.rs           # Parseur LRC / paroles texte
-│   │   ├── auth.rs / oauth.rs  # OAuth PKCE S256 en mémoire (youtube.readonly)
-│   │   ├── https.rs / api.rs   # Client HTTPS Rustls strict (YouTube Data API & vignettes)
+│   │   ├── catalog.rs          # Recherche et tendances publiques, sans compte
+│   │   ├── innertube.rs        # Résolution anonyme des flux audio publics
+│   │   ├── stream_source.rs    # Lecture des flux par blocs, en mémoire
+│   │   ├── https.rs / api.rs   # Client HTTPS strict, vignettes & erreurs
 │   │   ├── ytm.rs              # Scripts fixes, allowlist de navigation & parsing du snapshot
 │   │   ├── ytm_session.rs      # WebView dédiée music.youtube.com & settings.json
 │   │   ├── commands.rs         # Commandes IPC YouTube / Studio
@@ -103,7 +105,6 @@ RMusic/
 - **Visual Studio 2022 Build Tools** (charge de travail C++)
 - **Windows 10/11 SDK** (`makeappx.exe`, `signtool.exe` pour l'empaquetage MSIX de test)
 - **Node.js** (pour les tests UI hors ligne)
-- *(Optionnel, pour les playlists/recherches YouTube)* : un fichier `oauth-desktop.json` (client OAuth Desktop Google Cloud avec `youtube.readonly`) placé dans `%LOCALAPPDATA%\RMusic\oauth-desktop.json`. Ce fichier est strictement hors du dépôt.
 
 ---
 
@@ -128,8 +129,8 @@ cargo build --locked --offline --manifest-path src-tauri/Cargo.toml
 ## Sécurité et vie privée
 
 - **Aucun secret ni jeton** dans le dépôt, les journaux ou le JS.
-- **Jeton OAuth `youtube.readonly`** en mémoire du processus Rust uniquement (aucun stockage disque, aucun renouvellement demandé).
-- **Aucune lecture de cookies**, aucun blocage de publicités, aucun téléchargement ni extraction de flux audio YouTube.
+- **Aucun compte, clé ou jeton Google** : voir [D25](docs/DECISIONS.md#d25).
+- **Aucune lecture de cookies**, aucun blocage de publicités, aucun téléchargement. L'adresse des flux ne quitte pas le moteur Rust.
 - **La page distante** (`music.youtube.com`) n'a accès à aucune commande Tauri.
 - Voir [SECURITY.md](SECURITY.md) et [docs/confidentialite.md](docs/confidentialite.md).
 

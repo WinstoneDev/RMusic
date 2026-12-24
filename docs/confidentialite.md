@@ -2,44 +2,32 @@
 
 **État** : brouillon pré-diffusion (aucune version publique publiée). RMusic est un lecteur de bureau **non officiel** et indépendant de Google et de YouTube.
 
-## 1. Données traitées
+## 1. Aucun compte
 
-Lorsque l’utilisateur autorise explicitement la connexion OAuth Google (à venir après configuration d’un projet Google Cloud vérifié), RMusic demande **une seule portée** :
+RMusic ne demande aucun compte et n’utilise ni l’API Google, ni OAuth, ni clé, cookie ou jeton Google ([D25](DECISIONS.md#d25)).
 
-- `https://www.googleapis.com/auth/youtube.readonly`
+## 2. Recherche et tendances
 
-Cette autorisation sert uniquement à exécuter les trois lectures officielles prévues par YouTube Data API v3 (`search.list`, `playlists.list`, `playlistItems.list`).
+Le texte recherché et l’adresse IP sont transmis à `music.youtube.com`. Les pochettes sont chargées depuis les serveurs d’images de YouTube et de Google. L’Accueil demande les tendances françaises à son ouverture.
 
-## 2. Stockage et durée de conservation
+## 3. Données gardées sur l’ordinateur
 
-- **Jeton d’accès OAuth** : conservé **exclusivement en mémoire vive du processus Rust**. Aucune écriture sur disque, aucun trousseau système, aucun journal, aucun passage à la WebView ni via IPC.
-- **Accès hors ligne et renouvellement** : jamais demandés. Tout jeton de renouvellement éventuellement reçu est ignoré et jamais conservé.
-- **Résultats, playlists et file de séance** : conservés **uniquement en mémoire** pour la durée de la session.
-- **Cookies et jetons de navigation** : RMusic ne lit ni ne copie aucun cookie ni jeton du site, du navigateur ou de la WebView.
-- **Télémétrie et suivi** : aucun serveur RMusic tiers, aucune publicité ajoutée, aucun outil d’analyse ou de télémétrie.
+- Favoris, playlists RMusic, historique d’écoute, file et dernier titre : enregistrés localement, jamais envoyés à un serveur RMusic.
+- Résultats de recherche : en mémoire, effacés à la fermeture.
+- Aucune publicité ajoutée, aucun outil d’analyse ou de télémétrie.
 
-## 3. Purge et déconnexion
+## 4. Anciennes versions
 
-À la déconnexion, à l’expiration du jeton, au changement de compte ou à la fermeture de l’application :
-- Le jeton d’accès en mémoire est effacé immédiatement.
-- Les playlists, pistes, curseurs opaques et la file de séance sont purgés.
-- Le lecteur intégré est détruit.
+Les versions précédentes pouvaient enregistrer une autorisation Google dans le Gestionnaire d’identifiants Windows. RMusic l’efface au démarrage. L’accès accordé peut aussi être retiré depuis <https://myaccount.google.com/permissions>.
 
-Toute nouvelle session exige un nouveau consentement dans le navigateur système.
+## 5. Lecture et conditions tierces
 
-## 4. Révocation de l’accès Google
+RMusic lit directement les flux audio publics de YouTube ([D24](DECISIONS.md#d24)). Pour chaque titre, l’application contacte `www.youtube.com` et `*.googlevideo.com`, qui reçoivent l’adresse IP et l’identifiant du titre, sans compte, cookie ni jeton Google. Un identifiant de visite anonyme remis par YouTube est gardé en mémoire jusqu’à la fermeture. Aucun flux n’est enregistré sur disque et aucun DRM ni accès Premium n’est contourné.
 
-L’utilisateur peut révoquer l’autorisation accordée à RMusic à tout moment depuis les paramètres de son compte Google :
+Cet usage n’est pas officiel et n’est pas autorisé par les conditions d’utilisation de YouTube (<https://www.youtube.com/t/terms>). Voir aussi les règles de confidentialité de Google (<https://policies.google.com/privacy>).
 
-- <https://myaccount.google.com/permissions>
-
-## 5. Lecteur officiel et conditions tierces
-
-La lecture s’effectue exclusivement dans le lecteur YouTube officiel (`/embed/`) visible, sans blocage de publicités, sans téléchargement, sans extraction de flux ni contournement de DRM ou de Premium. L’usage du service reste soumis aux conditions d’utilisation de YouTube (<https://www.youtube.com/t/terms>) et aux règles de confidentialité de Google (<https://policies.google.com/privacy>).
-
-## 6. Quotas et diffusion
+## 6. Diffusion
 
 Avant toute diffusion publique :
-- Les quotas du projet Google Cloud et la procédure de vérification OAuth doivent être validés.
-- Le binaire distribué ne doit contenir aucun secret client ni clé API partagée.
+- Le binaire distribué ne doit contenir aucun secret.
 - La recette humaine finale ([ESSAI.md](ESSAI.md#t13--grille-de-recette-produit-hors-ligne-et-manuelle)) doit être complétée.

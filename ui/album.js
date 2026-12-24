@@ -36,9 +36,6 @@ export function renderAlbumView({
   els.catalogHeading.textContent = title;
   const sorted = sortAlbumTracks(album && album.tracks);
   els.catalogCount.textContent = String(sorted.length);
-  if (els.catalogQueueAll) {
-    els.catalogQueueAll.hidden = true;
-  }
 
   const hero = el("section", "artist-hero");
   const cover = album && album.thumbnail ? createThumb(album.thumbnail, "thumb-stage") : null;

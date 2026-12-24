@@ -6,6 +6,7 @@
 use crate::{
     audio_engine::AudioEngine,
     commands::{parse_request_body, validate_tauri_caller},
+    innertube::{InnertubeClient, TrackFetcher},
     local_library::{HistoryEntry, ImportSummaryDto, LocalLibrary, ResumeSnapshot},
     lyrics::LyricsDto,
     platform::{MediaAction, WindowsMediaControls},
@@ -13,6 +14,7 @@ use crate::{
         CapabilitiesMapDto, PlaybackStateDto, PlaybackStatus, ProviderCapabilities, ProviderId,
         RepeatMode, UnifiedTrackDto,
     },
+    stream_source::StreamSource,
 };
 use serde::{Deserialize, Serialize};
 use std::sync::{Arc, Mutex};
@@ -71,6 +73,15 @@ pub struct OkResponse {
     pub ok: bool,
 }
 
+/// Titre YouTube en cours. La file est gérée par l'interface Studio.
+struct YoutubePlayback {
+    video_id: String,
+    resolving: bool,
+    autoplay: bool,
+    ended: bool,
+    error: Option<&'static str>,
+}
+
 struct LocalAudioData {
     library: LocalLibrary,
     active_provider: Option<ProviderId>,
@@ -81,11 +92,15 @@ struct LocalAudioData {
     repeat: RepeatMode,
     last_ended_seq: u64,
     media_controls: Option<WindowsMediaControls>,
+    youtube: Option<YoutubePlayback>,
+    /// Augmente à chaque chargement : une résolution dépassée est abandonnée.
+    load_seq: u64,
 }
 
 #[derive(Clone)]
 pub struct LocalAudioState {
     engine: AudioEngine,
+    innertube: Option<InnertubeClient>,
     data: Arc<Mutex<LocalAudioData>>,
 }
 
@@ -112,6 +127,7 @@ impl LocalAudioState {
 
         Self {
             engine,
+            innertube: InnertubeClient::new().ok(),
             data: Arc::new(Mutex::new(LocalAudioData {
                 library: lib_for_init,
                 active_provider,
@@ -122,6 +138,8 @@ impl LocalAudioState {
                 repeat: resume.repeat,
                 last_ended_seq: 0,
                 media_controls: None,
+                youtube: None,
+                load_seq: 0,
             })),
         }
     }
@@ -150,9 +168,20 @@ impl LocalAudioState {
         let vol = self.engine.volume();
         let muted = self.engine.is_muted();
         if let Ok(mut data) = self.data.lock() {
+            // Une référence YouTube ne vaut que pour la session : la reprise
+            // conserve alors le dernier titre local.
+            let (last_track_ref, position_ms) = if data.youtube.is_some() {
+                let previous = data.library.resume_snapshot();
+                (previous.last_track_ref.clone(), previous.position_ms)
+            } else {
+                (
+                    data.current_track.as_ref().map(|t| t.track_ref.clone()),
+                    pos,
+                )
+            };
             let snapshot = ResumeSnapshot {
-                last_track_ref: data.current_track.as_ref().map(|t| t.track_ref.clone()),
-                position_ms: pos,
+                last_track_ref,
+                position_ms,
                 volume: vol,
                 muted,
                 shuffle: data.shuffle,
@@ -169,17 +198,153 @@ impl LocalAudioState {
         self.engine.shutdown();
         if let Ok(mut data) = self.data.lock() {
             data.media_controls = None;
+            data.load_seq += 1;
         }
     }
 
-    pub fn active_provider(&self) -> Option<ProviderId> {
-        self.data.lock().ok().and_then(|d| d.active_provider)
+    /// Résout puis joue un titre YouTube. Bloquant : à appeler hors du fil principal.
+    pub fn play_youtube(
+        &self,
+        track_ref: &str,
+        video_id: &str,
+        start_ms: u64,
+    ) -> Result<(), &'static str> {
+        let client = self.innertube.clone().ok_or("player")?;
+        let seq = {
+            let mut data = self.data.lock().map_err(|_| "internal")?;
+            // Même titre relancé : ses informations restent affichées.
+            let known = data
+                .current_track
+                .take()
+                .filter(|track| track.track_ref == track_ref && data.youtube.is_some());
+            data.load_seq += 1;
+            data.active_provider = Some(ProviderId::YoutubeMusic);
+            data.current_track = Some(known.unwrap_or_else(|| UnifiedTrackDto {
+                track_ref: track_ref.to_owned(),
+                track_id: Some(crate::api::stable_track_id(video_id)),
+                provider: ProviderId::YoutubeMusic,
+                title: String::new(),
+                artist: String::new(),
+                album: String::new(),
+                duration_ms: 0,
+                thumbnail: None,
+                availability: "candidate".to_owned(),
+                has_lyrics: false,
+                format: None,
+            }));
+            data.youtube = Some(YoutubePlayback {
+                video_id: video_id.to_owned(),
+                resolving: true,
+                autoplay: true,
+                ended: false,
+                error: None,
+            });
+            self.engine.stop();
+            data.load_seq
+        };
+
+        let resolved = client.resolve(video_id).and_then(|stream| {
+            let (title, artist) = (stream.title.clone(), stream.artist.clone());
+            let (duration_ms, extension) = (stream.duration_ms, stream.extension);
+            let fetcher = TrackFetcher::new(client, video_id, stream);
+            StreamSource::new(Arc::new(fetcher))
+                .map(|source| (source, title, artist, duration_ms, extension))
+                .map_err(|_| crate::innertube::StreamError::Player)
+        });
+
+        let mut guard = self.data.lock().map_err(|_| "internal")?;
+        let data = &mut *guard;
+        if data.load_seq != seq {
+            return Err("canceled");
+        }
+        let (Some(youtube), Some(track)) = (&mut data.youtube, &mut data.current_track) else {
+            return Err("canceled");
+        };
+        youtube.resolving = false;
+        match resolved {
+            Ok(((source, handle), title, artist, duration_ms, extension)) => {
+                track.title = title;
+                track.artist = artist;
+                track.duration_ms = duration_ms;
+                if let Some(mc) = &data.media_controls {
+                    mc.update_metadata(&track.title, &track.artist, &track.album);
+                }
+                self.engine
+                    .load_stream(source, handle, extension, start_ms, youtube.autoplay);
+                Ok(())
+            }
+            Err(error) => {
+                youtube.error = Some(error.as_code());
+                Err(error.as_code())
+            }
+        }
     }
 
-    pub fn activate_youtube_music(&self) {
-        self.engine.pause();
+    /// Arrête et oublie le titre YouTube. Sans effet sur un titre local.
+    pub fn stop_youtube(&self) {
         if let Ok(mut data) = self.data.lock() {
-            data.active_provider = Some(ProviderId::YoutubeMusic);
+            if data.youtube.take().is_some() {
+                data.load_seq += 1;
+                data.active_provider = None;
+                data.current_track = None;
+                self.engine.stop();
+            }
+        }
+    }
+
+    /// Traite les commandes propres à YouTube. Retourne `false` si la commande
+    /// est commune aux deux sources.
+    fn apply_youtube_control(&self, action: &str) -> bool {
+        let Ok(mut guard) = self.data.lock() else {
+            return true;
+        };
+        let data = &mut *guard;
+        let Some(youtube) = &mut data.youtube else {
+            return false;
+        };
+        if youtube.resolving {
+            match action {
+                "play" => youtube.autoplay = true,
+                "pause" => youtube.autoplay = false,
+                "toggle" => youtube.autoplay = !youtube.autoplay,
+                "stop" => {
+                    youtube.resolving = false;
+                    data.load_seq += 1;
+                }
+                "volume" | "mute" => return false,
+                _ => {}
+            }
+            return true;
+        }
+        match action {
+            "play" | "toggle" if self.engine.status() == PlaybackStatus::Stopped => {
+                // Après une coupure, la lecture reprend où elle s'était arrêtée.
+                let start_ms = if youtube.ended {
+                    0
+                } else {
+                    self.engine.position_ms()
+                };
+                let video_id = youtube.video_id.clone();
+                let track_ref = data
+                    .current_track
+                    .as_ref()
+                    .map(|track| track.track_ref.clone())
+                    .unwrap_or_default();
+                // Évite un second lancement avant le démarrage du fil.
+                youtube.resolving = true;
+                let state = self.clone();
+                std::thread::spawn(move || {
+                    let _ = state.play_youtube(&track_ref, &video_id, start_ms);
+                });
+                true
+            }
+            "previous" => {
+                self.engine.seek(0);
+                true
+            }
+            // L'interface possède la file YouTube : la file locale ne bouge pas.
+            "next" | "shuffle" | "repeat" => true,
+            _ => false,
         }
     }
 
@@ -201,6 +366,8 @@ impl LocalAudioState {
             }
             data.queue_index = data.queue_refs.iter().position(|r| r == track_ref);
             data.active_provider = Some(ProviderId::Local);
+            data.youtube = None;
+            data.load_seq += 1;
             data.current_track = Some(dto.clone());
             if autoplay {
                 data.library.record_play(track_ref);
@@ -281,6 +448,9 @@ impl LocalAudioState {
     }
 
     fn apply_control(&self, action: &str, value: Option<f64>) {
+        if self.apply_youtube_control(action) {
+            return;
+        }
         match action {
             "play" => {
                 if self.engine.status() == PlaybackStatus::Stopped {
@@ -372,7 +542,14 @@ impl LocalAudioState {
             if let Ok(mut data) = self.data.lock() {
                 if ended_seq != data.last_ended_seq {
                     data.last_ended_seq = ended_seq;
-                    true
+                    match &mut data.youtube {
+                        // L'interface enchaîne elle-même la file YouTube.
+                        Some(youtube) => {
+                            youtube.ended = true;
+                            false
+                        }
+                        None => true,
+                    }
                 } else {
                     false
                 }
@@ -406,9 +583,25 @@ impl LocalAudioState {
                 ended_seq,
                 ended_track_id: None,
                 ended_cause: None,
+                error_code: None,
                 capabilities: ProviderCapabilities::NONE,
             };
         };
+
+        let youtube = data.youtube.as_ref();
+        let status = if youtube.is_some_and(|y| y.resolving) {
+            PlaybackStatus::Loading
+        } else {
+            status
+        };
+        let error_code = youtube
+            .filter(|_| status == PlaybackStatus::Stopped)
+            .and_then(|y| {
+                y.error
+                    .map(str::to_owned)
+                    .or_else(|| self.engine.last_error())
+            });
+        let ended = youtube.is_some_and(|y| y.ended);
 
         if let Some(mc) = &data.media_controls {
             mc.update_status(status);
@@ -436,13 +629,26 @@ impl LocalAudioState {
             duration_ms,
             volume,
             muted,
-            shuffle: data.shuffle,
-            repeat: data.repeat,
-            queue_index: data.queue_index,
-            queue_len: data.queue_refs.len(),
+            shuffle: youtube.is_none() && data.shuffle,
+            repeat: if youtube.is_some() {
+                RepeatMode::Off
+            } else {
+                data.repeat
+            },
+            queue_index: data.queue_index.filter(|_| youtube.is_none()),
+            queue_len: if youtube.is_some() {
+                0
+            } else {
+                data.queue_refs.len()
+            },
             ended_seq,
-            ended_track_id: None,
-            ended_cause: None,
+            ended_track_id: data
+                .current_track
+                .as_ref()
+                .filter(|_| ended)
+                .and_then(|track| track.track_id.clone()),
+            ended_cause: ended.then(|| "natural".to_owned()),
+            error_code,
             capabilities,
         }
     }
@@ -574,73 +780,22 @@ pub fn local_lyrics(
 
 #[tauri::command]
 pub fn player_state(
-    app: tauri::AppHandle,
     webview: tauri::Webview,
     request: tauri::ipc::Request<'_>,
     state: tauri::State<'_, LocalAudioState>,
-    ytm: tauri::State<'_, crate::ytm_session::YtmSession>,
 ) -> Result<PlaybackStateDto, &'static str> {
     validate_tauri_caller(&webview, &request)?;
-    if state.active_provider() == Some(ProviderId::YoutubeMusic) {
-        if let Some(snap) = ytm.playback_snapshot(&app) {
-            return Ok(snap);
-        }
-        return Ok(PlaybackStateDto {
-            status: PlaybackStatus::Loading,
-            active_provider: Some(ProviderId::YoutubeMusic),
-            current_track: None,
-            position_ms: 0,
-            duration_ms: 0,
-            volume: 1.0,
-            muted: false,
-            shuffle: false,
-            repeat: RepeatMode::Off,
-            queue_index: None,
-            queue_len: 0,
-            ended_seq: 0,
-            ended_track_id: None,
-            ended_cause: None,
-            capabilities: ProviderCapabilities::YOUTUBE_MUSIC,
-        });
-    }
     Ok(state.snapshot())
 }
 
 #[tauri::command]
 pub fn player_control(
-    app: tauri::AppHandle,
     webview: tauri::Webview,
     request: tauri::ipc::Request<'_>,
     state: tauri::State<'_, LocalAudioState>,
-    ytm: tauri::State<'_, crate::ytm_session::YtmSession>,
 ) -> Result<PlaybackStateDto, &'static str> {
     validate_tauri_caller(&webview, &request)?;
     let input: PlayerControlInput = parse_request_body(&request)?;
-    if state.active_provider() == Some(ProviderId::YoutubeMusic) {
-        if !ytm.send_command(&app, &input.action, input.value) {
-            return Err("player");
-        }
-        if let Some(snap) = ytm.playback_snapshot(&app) {
-            return Ok(snap);
-        }
-        return Ok(PlaybackStateDto {
-            status: PlaybackStatus::Loading,
-            active_provider: Some(ProviderId::YoutubeMusic),
-            current_track: None,
-            position_ms: 0,
-            duration_ms: 0,
-            volume: 1.0,
-            muted: false,
-            shuffle: false,
-            repeat: RepeatMode::Off,
-            queue_index: None,
-            queue_len: 0,
-            ended_seq: 0,
-            ended_track_id: None,
-            ended_cause: None,
-            capabilities: ProviderCapabilities::YOUTUBE_MUSIC,
-        });
-    }
     state.apply_control(&input.action, input.value);
     Ok(state.snapshot())
 }
@@ -687,4 +842,123 @@ pub fn player_resume_state(
     validate_tauri_caller(&webview, &request)?;
     let data = state.data.lock().map_err(|_| "internal")?;
     Ok(data.library.resume_snapshot().clone())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn youtube_state(resolving: bool) -> LocalAudioState {
+        let state = LocalAudioState::new();
+        let mut data = state.data.lock().unwrap();
+        data.active_provider = Some(ProviderId::YoutubeMusic);
+        data.queue_refs = vec!["local-a".to_owned(), "local-b".to_owned()];
+        data.queue_index = Some(0);
+        data.current_track = Some(UnifiedTrackDto {
+            track_ref: "yt-ref".to_owned(),
+            track_id: Some("stable".to_owned()),
+            provider: ProviderId::YoutubeMusic,
+            title: "Titre".to_owned(),
+            artist: String::new(),
+            album: String::new(),
+            duration_ms: 1_000,
+            thumbnail: None,
+            availability: "candidate".to_owned(),
+            has_lyrics: false,
+            format: None,
+        });
+        data.youtube = Some(YoutubePlayback {
+            video_id: "abcdefghijk".to_owned(),
+            resolving,
+            autoplay: true,
+            ended: false,
+            error: None,
+        });
+        drop(data);
+        state
+    }
+
+    #[test]
+    fn youtube_end_is_reported_without_touching_the_local_queue() {
+        let state = youtube_state(false);
+        // Simule la fin d'un titre signalée par le moteur.
+        state.data.lock().unwrap().last_ended_seq = u64::MAX;
+        let snapshot = state.snapshot();
+        assert_eq!(snapshot.ended_track_id.as_deref(), Some("stable"));
+        assert_eq!(snapshot.ended_cause.as_deref(), Some("natural"));
+        assert_eq!(snapshot.active_provider, Some(ProviderId::YoutubeMusic));
+        assert_eq!(state.data.lock().unwrap().queue_index, Some(0));
+        state.apply_youtube_control("next");
+        assert_eq!(state.data.lock().unwrap().queue_index, Some(0));
+    }
+
+    #[test]
+    fn pause_during_resolution_prevents_autoplay_and_stop_forgets_track() {
+        let state = youtube_state(true);
+        assert_eq!(state.snapshot().status, PlaybackStatus::Loading);
+        assert!(state.apply_youtube_control("pause"));
+        assert!(
+            !state
+                .data
+                .lock()
+                .unwrap()
+                .youtube
+                .as_ref()
+                .unwrap()
+                .autoplay
+        );
+        state.stop_youtube();
+        let snapshot = state.snapshot();
+        assert_eq!(snapshot.active_provider, None);
+        assert!(snapshot.current_track.is_none());
+    }
+
+    #[test]
+    fn refusal_code_reaches_the_interface() {
+        let state = youtube_state(false);
+        state.data.lock().unwrap().youtube.as_mut().unwrap().error = Some("blocked");
+        assert_eq!(state.snapshot().error_code.as_deref(), Some("blocked"));
+    }
+
+    /// Parcours réel : `RMUSIC_LIVE_VIDEO=<id> cargo test live_ -- --ignored --nocapture`.
+    #[test]
+    #[ignore = "contacte YouTube et exige une sortie audio"]
+    fn live_selection_plays_pauses_seeks_and_reports_end() {
+        use std::time::{Duration, Instant};
+        let id = std::env::var("RMUSIC_LIVE_VIDEO").expect("RMUSIC_LIVE_VIDEO");
+        let state = LocalAudioState::new();
+        state.engine.set_muted(true);
+        let wait = |done: &dyn Fn(&PlaybackStateDto) -> bool| {
+            let started = Instant::now();
+            loop {
+                let snapshot = state.snapshot();
+                assert_eq!(snapshot.error_code, None);
+                if done(&snapshot) {
+                    return snapshot;
+                }
+                assert!(started.elapsed() < Duration::from_secs(15), "{snapshot:?}");
+                std::thread::sleep(Duration::from_millis(50));
+            }
+        };
+        state.play_youtube("ref", &id, 0).unwrap();
+        let playing = wait(&|s| s.status == PlaybackStatus::Playing && s.position_ms > 1_500);
+        let track = playing.current_track.unwrap();
+        println!(
+            "{} / {} / {} ms",
+            track.title, track.artist, playing.duration_ms
+        );
+        state.engine.pause();
+        let paused = wait(&|s| s.status == PlaybackStatus::Paused);
+        std::thread::sleep(Duration::from_millis(500));
+        assert_eq!(state.snapshot().position_ms, paused.position_ms);
+        state.engine.seek(playing.duration_ms - 3_000);
+        state.engine.play();
+        let ended = wait(&|s| s.ended_seq == 1);
+        assert_eq!(ended.ended_track_id, track.track_id);
+        // Relance après la fin : le titre repart du début.
+        assert!(state.apply_youtube_control("play"));
+        wait(&|s| s.status == PlaybackStatus::Playing && s.position_ms < 5_000);
+        state.stop_youtube();
+        state.engine.shutdown();
+    }
 }

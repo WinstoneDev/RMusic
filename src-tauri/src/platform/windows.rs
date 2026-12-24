@@ -38,7 +38,7 @@ pub(crate) mod player;
 
 pub const ACCOUNT_SUPPORTED: bool = true;
 
-pub(crate) fn open_system_browser(url: &Url) -> Result<(), crate::auth::AuthError> {
+pub(crate) fn open_system_browser(url: &Url) -> Result<(), ()> {
     let address = HSTRING::from(url.as_str());
     // SAFETY: this worker owns the COM initialization and balances it on
     // the same thread. The shell receives a live, NUL-terminated URL string.
@@ -47,7 +47,7 @@ pub(crate) fn open_system_browser(url: &Url) -> Result<(), crate::auth::AuthErro
         let should_uninit = match com_init {
             hr if hr.is_ok() => true,
             hr if hr == RPC_E_CHANGED_MODE => false,
-            _ => return Err(crate::auth::AuthError::Io),
+            _ => return Err(()),
         };
         let result = ShellExecuteW(
             None,
@@ -63,7 +63,7 @@ pub(crate) fn open_system_browser(url: &Url) -> Result<(), crate::auth::AuthErro
         if result.0 as isize > 32 {
             Ok(())
         } else {
-            Err(crate::auth::AuthError::Io)
+            Err(())
         }
     }
 }
