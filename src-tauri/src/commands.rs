@@ -843,6 +843,34 @@ pub fn ytm_status(
     Ok(ytm.status(&app))
 }
 
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ArtistMetadataInput {
+    name: String,
+}
+
+#[tauri::command]
+pub async fn metadata_artist(
+    webview: tauri::Webview,
+    request: tauri::ipc::Request<'_>,
+    meta: tauri::State<'_, Option<crate::metadata::TheAudioDbClient>>,
+) -> Result<Option<crate::metadata::StudioArtistMetadata>, &'static str> {
+    validate_tauri_caller(&webview, &request)?;
+    let input: ArtistMetadataInput = parse_request_body(&request)?;
+    let trimmed = input.name.trim().to_owned();
+    if trimmed.len() < 2 || trimmed.chars().count() > 160 {
+        return Err(ApiError::Invalid.as_code());
+    }
+    let Some(client) = meta.inner().clone() else {
+        return Ok(None);
+    };
+    let result =
+        tauri::async_runtime::spawn_blocking(move || client.lookup_artist_for_ui(&trimmed))
+            .await
+            .map_err(|_| ApiError::Internal.as_code())?;
+    Ok(result)
+}
+
 #[tauri::command]
 pub fn ytm_get_settings(
     app: tauri::AppHandle,

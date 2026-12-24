@@ -31,6 +31,7 @@ pub fn run() {
         .manage(commands::StudioState::new())
         .manage(local_commands::LocalAudioState::new())
         .manage(ytm_session::YtmSession::new())
+        .manage(metadata::TheAudioDbClient::new())
         .invoke_handler(tauri::generate_handler![
             commands::connect,
             commands::disconnect,
@@ -45,6 +46,7 @@ pub fn run() {
             commands::ytm_status,
             commands::ytm_get_settings,
             commands::ytm_set_audio_quality,
+            commands::metadata_artist,
             local_commands::provider_capabilities,
             local_commands::local_import_files,
             local_commands::local_import_folder,

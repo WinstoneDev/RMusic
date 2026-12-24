@@ -314,6 +314,10 @@ function mountStudioUi() {
     pendingFocusKey: null,
     playlistNotice: "",
     playlistsAutoLoadedForSession: false,
+    artistQuery: "",
+    artistLoading: false,
+    artistData: null,
+    artistError: "",
   };
 
   const els = {
@@ -1789,8 +1793,124 @@ function mountStudioUi() {
     els.catalogBody.appendChild(list);
   }
 
+  async function openArtist(rawName) {
+    const name = typeof rawName === "string" ? rawName.trim() : "";
+    if (name.length < 2) {
+      return;
+    }
+    uiState.source = "artist";
+    uiState.artistQuery = name;
+    uiState.artistLoading = true;
+    uiState.artistData = null;
+    uiState.artistError = "";
+    syncSourceNav();
+    renderArtistCatalog();
+    try {
+      const meta = await client.artistMetadata(name);
+      if (uiState.artistQuery !== name) {
+        return;
+      }
+      uiState.artistLoading = false;
+      uiState.artistData = meta;
+      if (!meta) {
+        uiState.artistError = "Aucune fiche vérifiée trouvée pour cet artiste.";
+      }
+    } catch (_err) {
+      if (uiState.artistQuery !== name) {
+        return;
+      }
+      uiState.artistLoading = false;
+      uiState.artistError = "Impossible de récupérer la fiche artiste pour le moment.";
+    }
+    if (uiState.source === "artist") {
+      renderArtistCatalog();
+    }
+  }
+
+  function renderArtistCatalog() {
+    clearChildren(els.catalogBody);
+    els.catalogHeading.textContent = "Artiste";
+    els.catalogCount.textContent = "";
+    els.catalogPanel.setAttribute("aria-busy", uiState.artistLoading ? "true" : "false");
+    if (els.catalogQueueAll) {
+      els.catalogQueueAll.hidden = true;
+    }
+    if (uiState.artistLoading) {
+      els.catalogBody.appendChild(
+        createStateCard(
+          "Chargement de la fiche…",
+          "Recherche des informations pour « " + uiState.artistQuery + " ».",
+          null,
+          null
+        )
+      );
+      return;
+    }
+    if (!uiState.artistData) {
+      els.catalogBody.appendChild(
+        createStateCard(
+          uiState.artistQuery || "Artiste",
+          uiState.artistError || "Aucune information disponible.",
+          "Rechercher ses titres",
+          () => {
+            els.searchInput.value = uiState.artistQuery;
+            uiState.source = "youtube";
+            uiState.catalogSource = "search";
+            syncSourceNav();
+            controller.search(uiState.artistQuery, null);
+          }
+        )
+      );
+      return;
+    }
+    const artist = uiState.artistData;
+    const header = el("div", "home-hero");
+    const copy = el("div", "home-hero-copy");
+    if (artist.thumbDataUri) {
+      const img = createThumb(artist.thumbDataUri, "thumb-home-resume");
+      if (img) {
+        header.appendChild(img);
+      }
+    }
+    copy.appendChild(el("h3", "home-hero-title", artist.name));
+    const facts = [
+      artist.genre,
+      artist.style && artist.style !== artist.genre ? artist.style : "",
+      artist.country,
+      artist.formedYear ? "Depuis " + String(artist.formedYear) : "",
+    ]
+      .filter(Boolean)
+      .join(" · ");
+    if (facts) {
+      copy.appendChild(el("p", "home-hero-sub", facts));
+    }
+    header.appendChild(copy);
+    const searchBtn = el("button", "btn-header-action home-hero-action", "Rechercher ses titres");
+    searchBtn.type = "button";
+    searchBtn.addEventListener("click", () => {
+      els.searchInput.value = artist.name;
+      uiState.source = "youtube";
+      uiState.catalogSource = "search";
+      syncSourceNav();
+      controller.search(artist.name, null);
+    });
+    header.appendChild(searchBtn);
+    els.catalogBody.appendChild(header);
+
+    if (artist.biography) {
+      const bioSection = el("section", "home-section");
+      bioSection.appendChild(el("h3", "home-section-title", "Biographie"));
+      bioSection.appendChild(el("p", "state-text", artist.biography));
+      els.catalogBody.appendChild(bioSection);
+    }
+  }
+
   function renderCatalog(snapshot) {
     syncSourceNav();
+    if (uiState.source === "artist") {
+      renderArtistCatalog();
+      return;
+    }
     if (uiState.source === "home") {
       renderHomeCatalog(snapshot);
       return;
@@ -1988,6 +2108,14 @@ function mountStudioUi() {
         }
       });
       li.appendChild(mainBtn);
+
+      const artistBtn = el("button", "track-queue-btn", "i");
+      artistBtn.type = "button";
+      artistBtn.disabled = !channelText;
+      artistBtn.title = channelText ? "Fiche artiste : " + channelText : "Artiste inconnu";
+      artistBtn.setAttribute("aria-label", channelText ? "Voir la fiche artiste : " + channelText : "Artiste inconnu");
+      artistBtn.addEventListener("click", () => openArtist(channelText));
+      li.appendChild(artistBtn);
 
       const isFav = libraryStore.isFavorite(track.trackRef);
       const favBtn = el("button", "track-queue-btn", isFav ? "♥" : "♡");

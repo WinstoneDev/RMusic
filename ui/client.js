@@ -270,6 +270,30 @@ export function createStudioClient(options = {}) {
       return sanitizeStatus(response, "hidden");
     },
 
+    async artistMetadata(name) {
+      if (typeof name !== "string") {
+        throw makeClientError("invalid");
+      }
+      const trimmed = name.trim();
+      if (trimmed.length < 2 || [...trimmed].length > 160) {
+        return null;
+      }
+      const raw = await call("metadata_artist", { name: trimmed });
+      if (!raw || typeof raw !== "object" || typeof raw.name !== "string") {
+        return null;
+      }
+      const thumbDataUri = sanitizeThumbnail(raw.thumbDataUri);
+      return Object.freeze({
+        name: raw.name.trim().slice(0, 160),
+        genre: typeof raw.genre === "string" ? raw.genre.trim().slice(0, 160) : "",
+        style: typeof raw.style === "string" ? raw.style.trim().slice(0, 160) : "",
+        country: typeof raw.country === "string" ? raw.country.trim().slice(0, 160) : "",
+        formedYear: Number.isInteger(raw.formedYear) ? raw.formedYear : null,
+        biography: typeof raw.biography === "string" ? raw.biography.trim().slice(0, 1200) : "",
+        ...(thumbDataUri ? { thumbDataUri } : {}),
+      });
+    },
+
     async ytmStatus() {
       return await call("ytm_status", {});
     },

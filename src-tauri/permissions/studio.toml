@@ -15,6 +15,7 @@ commands.allow = [
   "ytm_status",
   "ytm_get_settings",
   "ytm_set_audio_quality",
+  "metadata_artist",
   "provider_capabilities",
   "local_import_files",
   "local_import_folder",

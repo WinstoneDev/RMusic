@@ -7,6 +7,7 @@
 //! - Uncertain artist matches are rejected (`None`) instead of showing wrong artwork/bio.
 //! - Bounded response size (256 KiB), bounded field lengths, and bounded in-memory cache.
 
+use base64::Engine as _;
 use reqwest::{blocking::Client, redirect::Policy};
 use serde::{Deserialize, Serialize};
 use std::{
@@ -21,10 +22,25 @@ const API_HOST: &str = "www.theaudiodb.com";
 const ARTWORK_HOSTS: &[&str] = &["www.theaudiodb.com", "r2.theaudiodb.com"];
 const ARTIST_SEARCH_PATH: &str = "/api/v1/json/2/search.php";
 const MAX_RESPONSE_BYTES: usize = 256 * 1024;
+const MAX_ARTWORK_BYTES: usize = 256 * 1024;
 const MAX_BIO_CHARS: usize = 1_200;
 const MAX_FIELD_CHARS: usize = 160;
 const MAX_CACHE_ENTRIES: usize = 128;
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(6);
+
+/// Safe artist DTO exposed to the Studio UI (never contains raw remote URLs).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StudioArtistMetadata {
+    pub name: String,
+    pub genre: String,
+    pub style: String,
+    pub country: String,
+    pub formed_year: Option<u16>,
+    pub biography: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub thumb_data_uri: Option<String>,
+}
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -224,6 +240,46 @@ impl TheAudioDbClient {
         result
     }
 
+    pub fn lookup_artist_for_ui(&self, raw_artist: &str) -> Option<StudioArtistMetadata> {
+        let meta = self.lookup_artist(raw_artist)?;
+        let thumb_data_uri = meta
+            .thumb_url
+            .as_deref()
+            .and_then(|raw| Url::parse(raw).ok())
+            .filter(is_allowed_artwork_url)
+            .and_then(|url| self.fetch_artwork_data_uri(&url));
+        Some(StudioArtistMetadata {
+            name: meta.name,
+            genre: meta.genre,
+            style: meta.style,
+            country: meta.country,
+            formed_year: meta.formed_year,
+            biography: meta.biography,
+            thumb_data_uri,
+        })
+    }
+
+    fn fetch_artwork_data_uri(&self, url: &Url) -> Option<String> {
+        if !is_allowed_artwork_url(url) {
+            return None;
+        }
+        let response = self.http.get(url.clone()).send().ok()?;
+        if !response.status().is_success() {
+            return None;
+        }
+        let mut buf = Vec::new();
+        response
+            .take((MAX_ARTWORK_BYTES + 1) as u64)
+            .read_to_end(&mut buf)
+            .ok()?;
+        if buf.len() > MAX_ARTWORK_BYTES || buf.len() < 12 {
+            return None;
+        }
+        let mime = detect_image_mime(&buf)?;
+        let encoded = base64::engine::general_purpose::STANDARD.encode(&buf);
+        Some(format!("data:{mime};base64,{encoded}"))
+    }
+
     fn fetch_and_parse(&self, url: Url, artist: &str) -> Option<ArtistMetadata> {
         let response = self.http.get(url).send().ok()?;
         if !response.status().is_success() {
@@ -239,6 +295,18 @@ impl TheAudioDbClient {
         }
         let body = std::str::from_utf8(&buf).ok()?;
         parse_artist_response(body, artist)
+    }
+}
+
+fn detect_image_mime(bytes: &[u8]) -> Option<&'static str> {
+    if bytes.starts_with(&[0xFF, 0xD8, 0xFF]) {
+        Some("image/jpeg")
+    } else if bytes.starts_with(&[0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]) {
+        Some("image/png")
+    } else if bytes.len() >= 12 && &bytes[0..4] == b"RIFF" && &bytes[8..12] == b"WEBP" {
+        Some("image/webp")
+    } else {
+        None
     }
 }
 
