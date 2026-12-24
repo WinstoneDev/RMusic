@@ -19,14 +19,14 @@ R17;Likes;Réponse tardive A sans impact sur B;OK (JS vérifié);ui/app.js (trac
 R18;Likes;Favori RMusic indépendant du like;OK (UI);ui/studio.html, ui/history.js;Libellés et états séparés
 R19;Accueil;Compte nouveau avec données YouTube visibles automatiquement;Partiel (raccordé);ui/app.js (ensureYoutubeHomeShelves);Recette compte réel à effectuer
 R20;Accueil;Compte vide sans rayon vide inutile;OK (code);ui/app.js (renderTrackShelf);Sections masquées si vides sans erreur
-R21;Accueil;Pagination et Voir tout sans doublon de requête;À tester;;Pagination complète des nouveaux rayons à ajouter
+R21;Accueil;Pagination et Voir tout sans doublon de requête;Partiel (raccordé);ui/app.js (loadYoutubeShelf append + bouton Charger plus);Dédoublonnage par identifiant, curseur next sur likedVideos/subscriptions
 R22;Accueil;Échec d’un rayon sans bloquer les autres;Partiel (raccordé);ui/app.js (loadYoutubeShelf);Bouton Réessayer indépendant par rayon
 R23;Accueil;Aucun profil dérivé des données YouTube;OK (conception);ui/recommendations.js, ui/settings.js;Sources strictement séparées
 R24;Accueil;Même graine et préférences donnent le même ordre;OK (JS vérifié);ui/tests/recommendations.test.js;Graine quotidienne déterministe
 R25;Accueil;Réinitialisation sans résidu de personnalisation;Partiel (UI);ui/settings.js, ui/app.js;Effacement localStorage câblé
 R26;Catalogue;Fiche artiste complète sur identité vérifiée;Partiel;ui/artist.js;Enrichissement TheAudioDB actif
 R27;Catalogue;Fiche partielle sans statistiques inventées;OK (UI);ui/artist.js;Aucune statistique fictive
-R28;Catalogue;Album multi-disques ordonné et pistes indisponibles signalées;À tester;;Page album dédiée à créer (0.6.2)
+R28;Catalogue;Album multi-disques ordonné et pistes indisponibles signalées;Partiel (raccordé + unitaire);ui/album.js + ui/artist.js + ui/app.js + ui/tests/album.test.js;Vue album accessible depuis les fiches artistes
 R29;Catalogue;Retour artiste avec filtre et position restaurés;Partiel (JS vérifié);ui/tests/history-nav.test.js;Recette visuelle complète à faire
 R30;Catalogue;Panne du service de métadonnées sans bloquer la lecture;OK (code);ui/app.js, ui/artist.js;Erreur isolée dans la fiche artiste
 R31;Paroles;Texte simple sans animation inventée;OK (JS vérifié);ui/tests/lyrics_parser.test.js;Format plain sans timing

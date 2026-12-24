@@ -9,7 +9,7 @@ Un jalon ou une version ne peut être déclaré terminé que si **toutes** ses f
 RMusic est une application musicale desktop centrée sur la découverte, la bibliothèque personnelle et l’organisation de l’écoute, avec une intégration YouTube conforme aux règles applicables.
 
 > [!NOTE]
-> Le chemin de lecture actuel en production (`src-tauri/src/commands.rs` → `src-tauri/src/ytm_session.rs`) utilise encore la WebView `ytm-player` masquée héritée de `D19`. Tant qu’un mécanisme de lecture autorisé et conforme n’est pas validé et branché, la distribution publique reste bloquée.
+> Depuis `232f378` (fusionné sur `main`), `src-tauri/src/commands.rs::select` appelle directement la surface officielle visible `player::open_studio_player` et met en pause toute session `ytm_session` héritée. Le préchauffage `ytm_session::prewarm` au démarrage a été retiré. La recette MSIX réelle (`D18`/`D22`) reste requise avant toute distribution publique.
 
 ## État honnête après `58a5336`
 | Lot | Statut | Vérifié | Reste à faire / bloqué |
@@ -17,8 +17,8 @@ RMusic est une application musicale desktop centrée sur la découverte, la bibl
 | Transversal (D21 / conformité) | Partiel | `youtube.readonly` strict par défaut, `/videos/rate` bloqué sur le transport GET, D21 documentée | Remplacer `ytm_session` masqué avant diffusion publique |
 | `0.5.1` Crédits & `- Topic` | Raccordé | Tests JS `artist_credits.test.js` OK, affiché sur toutes les vues + boutons `feat.` cliquables | Lancer `cargo test` (MSVC requis), recette compte réel |
 | `0.5.2` Note YouTube | Lecture seule | `track_rating` IPC + `#transport-yt-like` (`can_write: false`) + test client OK | Écriture `videos.rate` soumise à accord explicite `youtube.force-ssl` (D21) |
-| `0.5.3` / `0.6.0` Accueil YouTube | Raccordé | `liked_videos`, `subscriptions`, `music_trends` auto-chargés avec purge & erreurs par rayon | Recette sur compte réel, pagination « Voir tout » sur chaque rayon |
-| `0.6.1` / `0.6.2` Artistes & albums | Partiel | Fiche artiste TheAudioDB raccordée (`ui/artist.js`) | Page album dédiée, MusicBrainz / Cover Art Archive |
+| `0.5.3` / `0.6.0` Accueil YouTube | Raccordé | `liked_videos`, `subscriptions`, `music_trends` auto-chargés avec purge, erreurs par rayon et pagination « Charger plus » (`R21`) | Recette sur compte réel |
+| `0.6.1` / `0.6.2` Artistes & albums | Raccordé (partiel) | Fiche artiste TheAudioDB (`ui/artist.js`) + vue album dédiée (`ui/album.js`) raccordée + `album.test.js` | MusicBrainz / Cover Art Archive |
 | `0.7.0` Paroles LRC / TTML | Raccordé (import local) | `lyrics_parser.test.js` OK, import `.lrc`/`.ttml`/`.xml`/`.txt` câblé dans `#listening-lyrics-panel` | Test visuel sur lecture réelle, retour au direct après défilement manuel |
 | `0.8.0` Préférences indépendantes | Raccordé (saisie) | `recommendations.test.js` OK, carte préférences + reset dans `ui/settings.js` | Rayon de recommandations sur un catalogue indépendant autorisé |
 | `1.0.0` Livraison | Non démarré | CI JS (11 suites) + `cargo clippy` + `cargo fmt` OK | `cargo test` MSVC, vérification OAuth Google, packaging signé Windows |

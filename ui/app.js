@@ -12,6 +12,7 @@ import {
 import { createNavHistory } from "./history-nav.js";
 import { renderSettingsView } from "./settings.js";
 import { renderArtistView } from "./artist.js";
+import { renderAlbumView } from "./album.js";
 import { renderLibraryView } from "./library.js";
 import { parseArtistCredits, stripTrailingTopic } from "./artist_credits.js";
 import { parseLyricsDocument } from "./lyrics_parser.js";
@@ -343,10 +344,11 @@ function mountStudioUi() {
     artistLoading: false,
     artistData: null,
     artistError: "",
+    activeAlbum: null,
     ytLibraryGen: 0,
-    ytLikedVideos: { items: [], loading: false, error: "", loaded: false },
-    ytSubscriptions: { items: [], loading: false, error: "", loaded: false },
-    ytTrends: { items: [], loading: false, error: "", loaded: false },
+    ytLikedVideos: { items: [], next: null, loading: false, error: "", loaded: false },
+    ytSubscriptions: { items: [], next: null, loading: false, error: "", loaded: false },
+    ytTrends: { items: [], next: null, loading: false, error: "", loaded: false },
     activeRating: { trackRef: null, rating: "unknown", canWrite: false },
   };
 
@@ -826,23 +828,40 @@ function mountStudioUi() {
 
   function resetYoutubeLibraryState() {
     uiState.ytLibraryGen += 1;
-    uiState.ytLikedVideos = { items: [], loading: false, error: "", loaded: false };
-    uiState.ytSubscriptions = { items: [], loading: false, error: "", loaded: false };
-    uiState.ytTrends = { items: [], loading: false, error: "", loaded: false };
+    uiState.ytLikedVideos = { items: [], next: null, loading: false, error: "", loaded: false };
+    uiState.ytSubscriptions = { items: [], next: null, loading: false, error: "", loaded: false };
+    uiState.ytTrends = { items: [], next: null, loading: false, error: "", loaded: false };
     uiState.activeRating = { trackRef: null, rating: "unknown", canWrite: false };
     syncRatingHeart();
   }
 
-  function loadYoutubeShelf(key, fetcher) {
+  function loadYoutubeShelf(key, fetcher, options = {}) {
+    const append = Boolean(options && options.append);
     const bucket = uiState[key];
     if (!bucket || bucket.loading) return;
     const gen = uiState.ytLibraryGen;
     bucket.loading = true;
-    bucket.error = "";
+    if (!append) bucket.error = "";
     fetcher()
       .then((page) => {
         if (uiState.ytLibraryGen !== gen) return;
-        bucket.items = Array.isArray(page.items) ? page.items : [];
+        const incoming = Array.isArray(page && page.items) ? page.items : [];
+        if (append) {
+          const seen = new Set(
+            bucket.items.map((x) => (x && (x.trackId || x.trackRef || x.channelRef || x.title)) || "")
+          );
+          for (const item of incoming) {
+            const id = (item && (item.trackId || item.trackRef || item.channelRef || item.title)) || "";
+            if (id && !seen.has(id)) {
+              seen.add(id);
+              bucket.items.push(item);
+            }
+          }
+        } else {
+          bucket.items = incoming;
+        }
+        bucket.next = page && typeof page.next === "string" && page.next ? page.next : null;
+        bucket.error = "";
         bucket.loaded = true;
         bucket.loading = false;
         if (uiState.source === "home") renderCatalog(controller.getSnapshot());
@@ -851,7 +870,11 @@ function mountStudioUi() {
         if (uiState.ytLibraryGen !== gen) return;
         bucket.loading = false;
         bucket.loaded = true;
-        bucket.error = errorMessageFor(err);
+        if (!append || bucket.items.length === 0) {
+          bucket.error = errorMessageFor(err);
+        } else {
+          els.liveStatus.textContent = "Impossible de charger la suite : " + errorMessageFor(err);
+        }
         if (uiState.source === "home") renderCatalog(controller.getSnapshot());
       });
   }
@@ -1862,17 +1885,28 @@ function mountStudioUi() {
 
     if (controller.getSnapshot().connected) {
       ensureYoutubeHomeShelves();
-      const renderTrackShelf = (title, bucket, retryFn, subFallback) => {
+      const renderTrackShelf = (title, bucket, retryFn, loadMoreFn, subFallback) => {
         if (!bucket.error && bucket.items.length === 0) return;
         const sec = el("section", "home-section");
         const head = el("div", "home-section-head");
         head.appendChild(el("h3", "home-section-title", title));
+        if (bucket.next && typeof loadMoreFn === "function" && !bucket.error) {
+          const moreBtn = el(
+            "button",
+            "btn-header-action pagination-btn",
+            bucket.loading ? "Chargement…" : "Charger plus"
+          );
+          moreBtn.type = "button";
+          moreBtn.disabled = bucket.loading;
+          moreBtn.addEventListener("click", loadMoreFn);
+          head.appendChild(moreBtn);
+        }
         sec.appendChild(head);
         if (bucket.error) {
           sec.appendChild(createErrorCard(title, bucket.error, "Réessayer", retryFn));
         } else {
           const grid = el("div", "home-grid");
-          bucket.items.slice(0, 12).forEach((entry) => {
+          bucket.items.forEach((entry) => {
             const card = el("button", "home-card");
             card.type = "button";
             const thumb = createThumb(entry.thumbnail, "thumb-home-card");
@@ -1911,12 +1945,39 @@ function mountStudioUi() {
         "Vidéos aimées sur YouTube",
         uiState.ytLikedVideos,
         () => loadYoutubeShelf("ytLikedVideos", () => client.likedVideos()),
+        uiState.ytLikedVideos.next
+          ? () =>
+              loadYoutubeShelf(
+                "ytLikedVideos",
+                () => client.likedVideos(uiState.ytLikedVideos.next),
+                { append: true }
+              )
+          : null,
         "YouTube"
       );
 
       if (uiState.ytSubscriptions.error || uiState.ytSubscriptions.items.length > 0) {
         const subSec = el("section", "home-section");
-        subSec.appendChild(el("h3", "home-section-title", "Abonnements YouTube"));
+        const subHead = el("div", "home-section-head");
+        subHead.appendChild(el("h3", "home-section-title", "Abonnements YouTube"));
+        if (uiState.ytSubscriptions.next && !uiState.ytSubscriptions.error) {
+          const moreSubBtn = el(
+            "button",
+            "btn-header-action pagination-btn",
+            uiState.ytSubscriptions.loading ? "Chargement…" : "Charger plus"
+          );
+          moreSubBtn.type = "button";
+          moreSubBtn.disabled = uiState.ytSubscriptions.loading;
+          moreSubBtn.addEventListener("click", () =>
+            loadYoutubeShelf(
+              "ytSubscriptions",
+              () => client.subscriptions(uiState.ytSubscriptions.next),
+              { append: true }
+            )
+          );
+          subHead.appendChild(moreSubBtn);
+        }
+        subSec.appendChild(subHead);
         if (uiState.ytSubscriptions.error) {
           subSec.appendChild(
             createErrorCard(
@@ -1928,7 +1989,7 @@ function mountStudioUi() {
           );
         } else {
           const grid = el("div", "home-grid artist-shelf");
-          uiState.ytSubscriptions.items.slice(0, 12).forEach((ch) => {
+          uiState.ytSubscriptions.items.forEach((ch) => {
             const card = el("button", "home-card");
             card.type = "button";
             const thumb = createThumb(ch.thumbnail, "thumb-home-card");
@@ -1954,6 +2015,7 @@ function mountStudioUi() {
         "Tendances musique · FR (YouTube)",
         uiState.ytTrends,
         () => loadYoutubeShelf("ytTrends", () => client.musicTrends("FR")),
+        null,
         "Tendances YouTube"
       );
     }
@@ -2473,6 +2535,7 @@ function mountStudioUi() {
         syncSourceNav();
         controller.search(name, null);
       },
+      onOpenAlbum: (album) => openAlbum(album),
       onPlayTrack: async (entry, originLabel) => {
         const qEntry = playback.ensureInQueue(entry, { position: "next" });
         await playback.selectEntry(entry, {
@@ -2496,8 +2559,65 @@ function mountStudioUi() {
     });
   }
 
+  function openAlbum(album) {
+    if (!album || typeof album !== "object") return;
+    uiState.activeAlbum = album;
+    uiState.source = "album";
+    snapshotNavState();
+    syncSourceNav();
+    renderCatalog(controller.getSnapshot());
+  }
+
+  function renderAlbumCatalog() {
+    renderAlbumView({
+      els,
+      album: uiState.activeAlbum,
+      onBack: () => {
+        if (uiState.artistQuery) {
+          uiState.source = "artist";
+        } else {
+          uiState.source = "home";
+        }
+        syncSourceNav();
+        renderCatalog(controller.getSnapshot());
+      },
+      onOpenArtist: (name) => openArtist(name),
+      onPlayTrack: async (entry, originLabel) => {
+        const qEntry = playback.ensureInQueue(entry, { position: "next" });
+        await playback.selectEntry(entry, {
+          entryId: qEntry ? qEntry.entryId : null,
+          originLabel,
+          recordHistory: true,
+        });
+        renderQueue();
+      },
+      onPlayAll: async (tracks, originLabel) => {
+        if (!Array.isArray(tracks) || tracks.length === 0) return;
+        const firstEntry = playback.ensureInQueue(tracks[0], { position: "next" });
+        for (let i = 1; i < tracks.length; i++) {
+          playback.ensureInQueue(tracks[i], { position: "end" });
+        }
+        await playback.selectEntry(tracks[0], {
+          entryId: firstEntry ? firstEntry.entryId : null,
+          originLabel,
+          recordHistory: true,
+        });
+        renderQueue();
+      },
+      onPlayNext: (entry) => {
+        playback.playNext(entry);
+        els.liveStatus.textContent = "Placé ensuite dans la file : " + (entry.title || "Titre") + ".";
+        renderQueue();
+      },
+    });
+  }
+
   function renderCatalog(snapshot) {
     syncSourceNav();
+    if (uiState.source === "album") {
+      renderAlbumCatalog();
+      return;
+    }
     if (uiState.source === "artist") {
       renderArtistCatalog();
       return;

@@ -30,6 +30,7 @@ export function renderArtistView({
   artistError,
   libraryData,
   onSearchArtist,
+  onOpenAlbum,
   onPlayTrack,
   onPlayNext,
   onToggleFavorite,
@@ -167,6 +168,54 @@ export function renderArtistView({
     });
     section.appendChild(list);
     els.catalogBody.appendChild(section);
+  }
+
+  const albumMap = new Map();
+  for (const t of matchedTracks) {
+    const albumTitle = t && typeof t.album === "string" ? t.album.trim() : "";
+    if (!albumTitle) continue;
+    const key = albumTitle.toLowerCase();
+    if (!albumMap.has(key)) {
+      albumMap.set(key, {
+        title: albumTitle,
+        artist: artistName,
+        thumbnail: t.thumbnail || null,
+        year: t.year || null,
+        genre: (artistData && artistData.genre) || "",
+        tracks: [],
+      });
+    }
+    const bucket = albumMap.get(key);
+    if (!bucket.thumbnail && t.thumbnail) bucket.thumbnail = t.thumbnail;
+    bucket.tracks.push(t);
+  }
+  if (albumMap.size > 0 && typeof onOpenAlbum === "function") {
+    const albumSec = el("section", "home-section");
+    albumSec.appendChild(el("h3", "home-section-title", "Albums dans votre bibliothèque"));
+    const grid = el("div", "home-grid");
+    for (const album of albumMap.values()) {
+      const card = el("button", "home-card");
+      card.type = "button";
+      const thumb = createThumb(album.thumbnail, "thumb-home-card");
+      if (thumb) {
+        card.appendChild(thumb);
+      } else {
+        const placeholder = el("span", "home-card-placeholder", album.title.slice(0, 1).toUpperCase());
+        card.appendChild(placeholder);
+      }
+      card.appendChild(el("span", "home-card-title", album.title));
+      card.appendChild(
+        el(
+          "span",
+          "home-card-sub",
+          album.tracks.length + (album.tracks.length > 1 ? " titres" : " titre")
+        )
+      );
+      card.addEventListener("click", () => onOpenAlbum(album));
+      grid.appendChild(card);
+    }
+    albumSec.appendChild(grid);
+    els.catalogBody.appendChild(albumSec);
   }
 
   if (artistData && artistData.biography) {
