@@ -1,5 +1,9 @@
 # Journal des changements
 
+## 0.4.6 — Glisser-déposer dans la file & Menu contextuel accessible
+- Réorganisation par **glisser-déposer** des entrées de la file d’attente (`queue.move` + persistance de session + annonce `#live-status`), en complément des contrôles clavier existants.
+- **Menu contextuel** accessible (`clic droit`, `ContextMenu` ou `Shift+F10`) sur les pistes de la recherche, des playlists, de l’historique, des favoris et de la file : *Lire maintenant*, *Lire ensuite*, *Ajouter à la fin*, *Favoris*, *Ajouter à une playlist RMusic* et *Voir la fiche artiste*. Navigation clavier complète (`↑`/`↓`/`Home`/`End`/`Échap`), sans aucun style inline (conforme CSP).
+
 ## 0.4.5 — Raccourcis clavier de lecture accessibles
 - Ajout de raccourcis clavier dans `ui/app.js` respectant WCAG 2.2 AA (désactivés dans les champs de saisie et ne détournent pas `Espace` sur un bouton/lien) :
   - `Espace` : lecture / pause

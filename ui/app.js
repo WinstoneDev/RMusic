@@ -1829,6 +1829,180 @@ function mountStudioUi() {
     }
   }
 
+  let activeContextMenu = null;
+  let draggedQueueEntryId = null;
+
+  function closeContextMenu({ restoreFocus = false } = {}) {
+    if (!activeContextMenu) {
+      return;
+    }
+    const { backdrop, trigger } = activeContextMenu;
+    activeContextMenu = null;
+    if (backdrop && backdrop.parentNode) {
+      backdrop.parentNode.removeChild(backdrop);
+    }
+    if (restoreFocus && trigger && typeof trigger.focus === "function") {
+      trigger.focus();
+    }
+  }
+
+  function openTrackContextMenu(track, trigger, options = {}) {
+    if (!track || typeof track !== "object") {
+      return;
+    }
+    closeContextMenu();
+    const isUnavailable = track.availability === "unavailable";
+    const artistLabel = (track.artist || track.channel || "").trim();
+    const isFav = libraryStore.isFavorite(track);
+
+    const backdrop = el("div", "rm-menu-backdrop");
+    backdrop.addEventListener("click", (event) => {
+      if (event.target === backdrop) {
+        closeContextMenu({ restoreFocus: true });
+      }
+    });
+
+    const menu = el("div", "rm-menu");
+    menu.setAttribute("role", "menu");
+    menu.setAttribute("aria-label", "Actions pour " + (track.title || "ce titre"));
+
+    const header = el("div", "rm-menu-header");
+    header.appendChild(el("p", "rm-menu-title", track.title || "Titre"));
+    if (artistLabel) {
+      header.appendChild(el("p", "rm-menu-sub", artistLabel));
+    }
+    menu.appendChild(header);
+
+    const items = [];
+    function addMenuItem(label, action, disabled = false) {
+      const btn = el("button", "rm-menu-item", label);
+      btn.type = "button";
+      btn.setAttribute("role", "menuitem");
+      btn.disabled = disabled;
+      btn.addEventListener("click", () => {
+        closeContextMenu({ restoreFocus: false });
+        action();
+      });
+      menu.appendChild(btn);
+      if (!disabled) {
+        items.push(btn);
+      }
+    }
+
+    addMenuItem(
+      "Lire maintenant",
+      async () => {
+        const entry = options.entryId
+          ? { entryId: options.entryId }
+          : playback.ensureInQueue(track, { position: "next" });
+        await playback.selectEntry(track, {
+          entryId: entry ? entry.entryId : null,
+          originLabel: options.originLabel || "Menu",
+          recordHistory: true,
+        });
+        renderQueue();
+      },
+      isUnavailable
+    );
+
+    if (!options.entryId) {
+      addMenuItem(
+        "Lire ensuite",
+        () => {
+          playback.playNext(track);
+          els.liveStatus.textContent =
+            "Placé ensuite dans la file : " + (track.title || "Titre") + ".";
+          renderQueue();
+        },
+        isUnavailable
+      );
+      addMenuItem(
+        "Ajouter à la fin de la file",
+        () => {
+          playback.addToEnd(track);
+          els.liveStatus.textContent =
+            "Ajouté à la file : " + (track.title || "Titre") + ".";
+          renderQueue();
+        },
+        isUnavailable
+      );
+    }
+
+    addMenuItem(
+      isFav ? "Retirer des favoris" : "Ajouter aux favoris",
+      () => {
+        const added = libraryStore.toggleFavorite(track);
+        els.liveStatus.textContent = added
+          ? "Ajouté aux favoris : " + (track.title || "Titre") + "."
+          : "Retiré des favoris : " + (track.title || "Titre") + ".";
+        renderAll(controller.getSnapshot());
+      }
+    );
+
+    personalPlaylists.list().forEach((pl) => {
+      addMenuItem("Ajouter à « " + pl.name + " »", () => {
+        const res = personalPlaylists.addTrack(pl.id, track);
+        if (res.ok) {
+          els.liveStatus.textContent =
+            "Ajouté à « " + pl.name + " » : " + (track.title || "Titre") + ".";
+        } else if (res.duplicate) {
+          els.liveStatus.textContent = "Déjà présent dans « " + pl.name + " ».";
+        }
+      });
+    });
+
+    if (artistLabel) {
+      addMenuItem("Voir la fiche artiste", () => openArtist(artistLabel));
+    }
+
+    addMenuItem("Fermer", () => {
+      closeContextMenu({ restoreFocus: true });
+    });
+
+    menu.addEventListener("keydown", (event) => {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        closeContextMenu({ restoreFocus: true });
+        return;
+      }
+      if (items.length === 0) return;
+      const curIdx = items.indexOf(document.activeElement);
+      if (event.key === "ArrowDown") {
+        event.preventDefault();
+        items[(curIdx + 1) % items.length].focus();
+      } else if (event.key === "ArrowUp") {
+        event.preventDefault();
+        items[(curIdx - 1 + items.length) % items.length].focus();
+      } else if (event.key === "Home") {
+        event.preventDefault();
+        items[0].focus();
+      } else if (event.key === "End") {
+        event.preventDefault();
+        items[items.length - 1].focus();
+      }
+    });
+
+    backdrop.appendChild(menu);
+    document.body.appendChild(backdrop);
+    activeContextMenu = { backdrop, trigger };
+    if (items.length > 0) {
+      items[0].focus();
+    }
+  }
+
+  function bindTrackContextMenu(rowEl, track, options = {}) {
+    rowEl.addEventListener("contextmenu", (event) => {
+      event.preventDefault();
+      openTrackContextMenu(track, rowEl.querySelector("button") || rowEl, options);
+    });
+    rowEl.addEventListener("keydown", (event) => {
+      if (event.key === "ContextMenu" || (event.shiftKey && event.key === "F10")) {
+        event.preventDefault();
+        openTrackContextMenu(track, event.target || rowEl, options);
+      }
+    });
+  }
+
   function createAddToPlaylistControl(track) {
     const lists = personalPlaylists.list();
     if (lists.length === 0) {
@@ -2242,6 +2416,9 @@ function mountStudioUi() {
       if (addPlSel) {
         li.appendChild(addPlSel);
       }
+      bindTrackContextMenu(li, entry, {
+        originLabel: isFavTab ? "Favoris" : "Historique",
+      });
       list.appendChild(li);
     });
     els.catalogBody.appendChild(list);
@@ -2593,6 +2770,9 @@ function mountStudioUi() {
       if (addPlSel) {
         li.appendChild(addPlSel);
       }
+      bindTrackContextMenu(li, track, {
+        originLabel: uiState.catalogSource === "playlist" ? "Playlist" : "Recherche",
+      });
 
       const playNextBtn = el("button", "track-queue-btn", "↳");
       playNextBtn.type = "button";
@@ -2732,6 +2912,52 @@ function mountStudioUi() {
       li.setAttribute("data-unavailable", isUnavailable ? "true" : "false");
       li.setAttribute("data-current", isCurrent ? "true" : "false");
       li.setAttribute("data-next", isNext ? "true" : "false");
+      li.setAttribute("data-entry-id", entry.entryId);
+      li.draggable = true;
+      li.addEventListener("dragstart", (event) => {
+        draggedQueueEntryId = entry.entryId;
+        li.classList.add("is-dragging");
+        if (event.dataTransfer) {
+          event.dataTransfer.effectAllowed = "move";
+          event.dataTransfer.setData("text/plain", entry.entryId);
+        }
+      });
+      li.addEventListener("dragover", (event) => {
+        if (!draggedQueueEntryId || draggedQueueEntryId === entry.entryId) {
+          return;
+        }
+        event.preventDefault();
+        if (event.dataTransfer) {
+          event.dataTransfer.dropEffect = "move";
+        }
+        li.classList.add("is-drag-over");
+      });
+      li.addEventListener("dragleave", () => {
+        li.classList.remove("is-drag-over");
+      });
+      li.addEventListener("drop", (event) => {
+        event.preventDefault();
+        li.classList.remove("is-drag-over");
+        const sourceId =
+          draggedQueueEntryId ||
+          (event.dataTransfer ? event.dataTransfer.getData("text/plain") : "");
+        draggedQueueEntryId = null;
+        if (!sourceId || sourceId === entry.entryId) {
+          return;
+        }
+        if (queue.move(sourceId, index)) {
+          els.liveStatus.textContent =
+            "Ordre de la file mis à jour (position " + (index + 1) + ").";
+          persistSession(true);
+          renderQueue();
+        }
+      });
+      li.addEventListener("dragend", () => {
+        draggedQueueEntryId = null;
+        li.classList.remove("is-dragging");
+        li.classList.remove("is-drag-over");
+      });
+      bindTrackContextMenu(li, track, { entryId: entry.entryId, originLabel: "Depuis la file" });
 
       li.appendChild(el("span", "queue-index", formatIndex(index)));
       const qThumb = createThumb(track.thumbnail, "thumb-queue");

@@ -2178,6 +2178,86 @@
   border-color: rgba(255, 195, 198, 0.36);
 }
 
+.queue-row.is-dragging {
+  opacity: 0.48;
+}
+
+.queue-row.is-drag-over {
+  border-top: 2px solid rgba(255, 195, 198, 0.85);
+}
+
+.rm-menu-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 900;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(8, 5, 7, 0.56);
+  padding: 1rem;
+}
+
+.rm-menu {
+  width: min(340px, 100%);
+  max-height: min(80vh, 480px);
+  overflow-y: auto;
+  border-radius: 16px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(26, 16, 21, 0.96);
+  padding: 0.5rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+}
+
+.rm-menu-header {
+  padding: 0.5rem 0.65rem 0.6rem;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+  margin-bottom: 0.2rem;
+}
+
+.rm-menu-title {
+  margin: 0;
+  font-size: 0.92rem;
+  font-weight: 600;
+  color: #fff6f7;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.rm-menu-sub {
+  margin: 0.15rem 0 0;
+  font-size: 0.78rem;
+  color: rgba(255, 232, 234, 0.68);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.rm-menu-item {
+  width: 100%;
+  text-align: left;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: rgba(255, 244, 246, 0.92);
+  font-size: 0.86rem;
+  padding: 0.55rem 0.65rem;
+  cursor: pointer;
+  transition: background-color 120ms ease;
+}
+
+.rm-menu-item:hover:not(:disabled),
+.rm-menu-item:focus-visible:not(:disabled) {
+  background: rgba(255, 255, 255, 0.12);
+}
+
+.rm-menu-item:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
 .home-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(148px, 1fr));
