@@ -294,6 +294,7 @@ function mountStudioUi() {
   const uiState = {
     source: "home", // "home" | "history" | "youtube" | "settings"
     historyTab: "recent", // "recent" | "favorites" | "playlists"
+    libraryFilter: "",
     activePersonalPlaylistId: null,
     renamingPersonalPlaylistId: null,
     catalogSource: "search", // "search" | "playlist"
@@ -1395,8 +1396,14 @@ function mountStudioUi() {
     const plSnap = playlists.getSnapshot();
     const recentTracks = libraryStore.getRecent(12);
     const favTracks = libraryStore.getFavorites();
+    const myPlaylists = personalPlaylists.list();
     const activeTrack = uiState.localTrack || snapshot.selectedTrack || libraryStore.getLastTrack();
-    const totalItems = plSnap.playlists.length + recentTracks.length + favTracks.length + (activeTrack ? 1 : 0);
+    const totalItems =
+      plSnap.playlists.length +
+      myPlaylists.length +
+      recentTracks.length +
+      favTracks.length +
+      (activeTrack ? 1 : 0);
     els.catalogCount.textContent = totalItems > 0 ? String(totalItems) : "";
     els.catalogPanel.setAttribute("aria-busy", plSnap.loadingLists ? "true" : "false");
     if (els.catalogQueueAll) {
@@ -1591,6 +1598,90 @@ function mountStudioUi() {
           });
           renderQueue();
         });
+        bindTrackContextMenu(card, entry, { originLabel: "Historique" });
+        grid.appendChild(card);
+      });
+      section.appendChild(grid);
+      els.catalogBody.appendChild(section);
+    }
+
+    if (myPlaylists.length > 0) {
+      const section = el("section", "home-section");
+      const plHeader = el("div", "home-section-head");
+      plHeader.appendChild(el("h3", "home-section-title", "Vos playlists RMusic"));
+      const moreMyPlBtn = el("button", "home-section-link", "Voir tout");
+      moreMyPlBtn.type = "button";
+      moreMyPlBtn.addEventListener("click", () => {
+        uiState.source = "history";
+        uiState.historyTab = "playlists";
+        uiState.activePersonalPlaylistId = null;
+        syncSourceNav();
+        renderCatalog(controller.getSnapshot());
+      });
+      plHeader.appendChild(moreMyPlBtn);
+      section.appendChild(plHeader);
+      const grid = el("div", "home-grid");
+      myPlaylists.slice(0, 8).forEach((pl) => {
+        const card = el("button", "home-card");
+        card.type = "button";
+        const firstThumb = pl.tracks.find((t) => t && t.thumbnail);
+        const thumb = firstThumb ? createThumb(firstThumb.thumbnail, "thumb-home-card") : null;
+        if (thumb) {
+          card.appendChild(thumb);
+        } else {
+          const placeholder = el("span", "home-card-placeholder");
+          placeholder.appendChild(createPlaylistIcon());
+          card.appendChild(placeholder);
+        }
+        card.appendChild(el("span", "home-card-title", pl.name));
+        card.appendChild(
+          el(
+            "span",
+            "home-card-sub",
+            pl.tracks.length + (pl.tracks.length <= 1 ? " titre" : " titres")
+          )
+        );
+        card.addEventListener("click", () => {
+          uiState.source = "history";
+          uiState.historyTab = "playlists";
+          uiState.activePersonalPlaylistId = pl.id;
+          syncSourceNav();
+          renderCatalog(controller.getSnapshot());
+        });
+        grid.appendChild(card);
+      });
+      section.appendChild(grid);
+      els.catalogBody.appendChild(section);
+    }
+
+    const artistMap = new Map();
+    [...favTracks, ...recentTracks].forEach((t) => {
+      const name = String(t.artist || t.channel || "").trim();
+      if (!name || name === "Artiste inconnu") return;
+      const key = name.toLowerCase();
+      if (!artistMap.has(key)) {
+        artistMap.set(key, { name, thumbnail: t.thumbnail || null });
+      }
+    });
+    const topArtists = Array.from(artistMap.values()).slice(0, 8);
+    if (topArtists.length > 0) {
+      const section = el("section", "home-section");
+      section.appendChild(el("h3", "home-section-title", "Artistes écoutés"));
+      const grid = el("div", "home-grid");
+      topArtists.forEach((artist) => {
+        const card = el("button", "home-card");
+        card.type = "button";
+        const thumb = createThumb(artist.thumbnail, "thumb-home-card");
+        if (thumb) {
+          card.appendChild(thumb);
+        } else {
+          const placeholder = el("span", "home-card-placeholder");
+          placeholder.appendChild(createPlaylistIcon());
+          card.appendChild(placeholder);
+        }
+        card.appendChild(el("span", "home-card-title", artist.name));
+        card.appendChild(el("span", "home-card-sub", "Artiste"));
+        card.addEventListener("click", () => openArtist(artist.name));
         grid.appendChild(card);
       });
       section.appendChild(grid);
@@ -2278,7 +2369,18 @@ function mountStudioUi() {
     const recent = libraryStore.getRecent();
     const favs = libraryStore.getFavorites();
     const personalLists = personalPlaylists.list();
-    const items = isFavTab ? favs : recent;
+    const rawItems = isFavTab ? favs : recent;
+    const filterTerm = uiState.libraryFilter.trim().toLowerCase();
+    const items =
+      !isPlaylistsTab && filterTerm
+        ? rawItems.filter((entry) => {
+            const hay = [entry.title, entry.artist, entry.channel, entry.album]
+              .filter(Boolean)
+              .join(" ")
+              .toLowerCase();
+            return hay.includes(filterTerm);
+          })
+        : rawItems;
     els.catalogCount.textContent = String(isPlaylistsTab ? personalLists.length : items.length);
     if (els.catalogQueueAll) {
       els.catalogQueueAll.hidden = true;
@@ -2336,6 +2438,34 @@ function mountStudioUi() {
     if (isPlaylistsTab) {
       renderPersonalPlaylistsTab(bar);
       return;
+    }
+
+    if (rawItems.length > 0) {
+      const filterInput = document.createElement("input");
+      filterInput.type = "search";
+      filterInput.className = "playlist-create-input";
+      filterInput.maxLength = 80;
+      filterInput.value = uiState.libraryFilter;
+      filterInput.placeholder = isFavTab
+        ? "Filtrer les favoris…"
+        : "Filtrer l’historique…";
+      filterInput.setAttribute(
+        "aria-label",
+        isFavTab ? "Filtrer les favoris" : "Filtrer l’historique"
+      );
+      filterInput.addEventListener("input", () => {
+        const cursor = filterInput.selectionStart;
+        uiState.libraryFilter = filterInput.value;
+        renderHistoryCatalog();
+        const nextInput = els.catalogBody.querySelector(".playlist-create-input");
+        if (nextInput) {
+          nextInput.focus();
+          if (typeof cursor === "number") {
+            nextInput.setSelectionRange(cursor, cursor);
+          }
+        }
+      });
+      bar.appendChild(filterInput);
     }
 
     if (items.length === 0) {

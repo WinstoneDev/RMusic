@@ -1,5 +1,10 @@
 # Journal des changements
 
+## 0.4.7 — Accueil enrichi & filtre instantané en bibliothèque
+- Ajout des sections **`Vos playlists RMusic`** et **`Artistes écoutés`** (déduits des favoris et écoutes qualifiées, clic vers la fiche artiste) sur l’Accueil (`ui/app.js`).
+- Menu contextuel (`clic droit` / `Shift+F10`) activé aussi sur les cartes `Récemment écoutés` de l’Accueil.
+- Ajout d’un **filtre instantané** (`input type="search"`) dans les onglets `Historique` et `Favoris` (recherche titre/artiste/album avec préservation du focus).
+
 ## 0.4.6 — Glisser-déposer dans la file & Menu contextuel accessible
 - Réorganisation par **glisser-déposer** des entrées de la file d’attente (`queue.move` + persistance de session + annonce `#live-status`), en complément des contrôles clavier existants.
 - **Menu contextuel** accessible (`clic droit`, `ContextMenu` ou `Shift+F10`) sur les pistes de la recherche, des playlists, de l’historique, des favoris et de la file : *Lire maintenant*, *Lire ensuite*, *Ajouter à la fin*, *Favoris*, *Ajouter à une playlist RMusic* et *Voir la fiche artiste*. Navigation clavier complète (`↑`/`↓`/`Home`/`End`/`Échap`), sans aucun style inline (conforme CSP).
