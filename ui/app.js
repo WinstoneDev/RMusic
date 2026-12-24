@@ -8,6 +8,7 @@ import {
 import { createPlaylistsController } from "./playlists.js";
 import { createPlaybackController } from "./playback.js";
 import { createLibraryStore } from "./history.js";
+import { createPersonalPlaylistsStore } from "./personal_playlists.js";
 import { createSessionQueue } from "./queue.js";
 
 const COMPACT_BREAKPOINT = 1099;
@@ -292,7 +293,9 @@ function mountStudioUi() {
 
   const uiState = {
     source: "home", // "home" | "history" | "youtube" | "settings"
-    historyTab: "recent", // "recent" | "favorites"
+    historyTab: "recent", // "recent" | "favorites" | "playlists"
+    activePersonalPlaylistId: null,
+    renamingPersonalPlaylistId: null,
     catalogSource: "search", // "search" | "playlist"
     view: "library", // "library" | "listening"
     localTracks: [],
@@ -423,6 +426,7 @@ function mountStudioUi() {
     renderAll(controller.getSnapshot());
   });
   const libraryStore = createLibraryStore();
+  const personalPlaylists = createPersonalPlaylistsStore();
   let playback = null;
   const controller = createStudioController(client, (snapshot) => {
     uiState.playlistNotice = "";
@@ -1825,14 +1829,283 @@ function mountStudioUi() {
     }
   }
 
+  function createAddToPlaylistControl(track) {
+    const lists = personalPlaylists.list();
+    if (lists.length === 0) {
+      return null;
+    }
+    const sel = document.createElement("select");
+    sel.className = "track-playlist-select";
+    sel.setAttribute("aria-label", "Ajouter à une playlist RMusic : " + (track.title || "Titre"));
+    const placeholder = document.createElement("option");
+    placeholder.value = "";
+    placeholder.textContent = "+ Playlist";
+    sel.appendChild(placeholder);
+    lists.forEach((pl) => {
+      const opt = document.createElement("option");
+      opt.value = pl.id;
+      opt.textContent = pl.name;
+      sel.appendChild(opt);
+    });
+    sel.addEventListener("change", () => {
+      const pid = sel.value;
+      sel.value = "";
+      if (!pid) return;
+      const res = personalPlaylists.addTrack(pid, track);
+      if (res.ok) {
+        els.liveStatus.textContent =
+          "Ajouté à « " + res.playlist.name + " » : " + (track.title || "Titre") + ".";
+      } else if (res.duplicate && res.playlist) {
+        els.liveStatus.textContent =
+          "Déjà présent dans « " + res.playlist.name + " ».";
+      } else {
+        els.liveStatus.textContent = "Impossible d’ajouter ce titre à la playlist.";
+      }
+    });
+    return sel;
+  }
+
+  function renderPersonalPlaylistsTab(bar) {
+    const lists = personalPlaylists.list();
+    const activeId = uiState.activePersonalPlaylistId;
+    const activePl = activeId ? personalPlaylists.get(activeId) : null;
+    if (activeId && !activePl) {
+      uiState.activePersonalPlaylistId = null;
+    }
+
+    if (activePl) {
+      els.catalogHeading.textContent = activePl.name;
+      els.catalogCount.textContent = String(activePl.tracks.length);
+
+      const plBar = el("div", "library-tabs-bar");
+      const backBtn = el("button", "home-section-link", "← Mes playlists");
+      backBtn.type = "button";
+      backBtn.addEventListener("click", () => {
+        uiState.activePersonalPlaylistId = null;
+        renderHistoryCatalog();
+      });
+      plBar.appendChild(backBtn);
+      if (activePl.tracks.length > 0) {
+        const playAllBtn = el("button", "btn-header-action", "Tout lire");
+        playAllBtn.type = "button";
+        playAllBtn.addEventListener("click", async () => {
+          const playable = activePl.tracks.filter((t) => t.availability !== "unavailable");
+          if (playable.length === 0) return;
+          let firstEntry = null;
+          playable.forEach((t, i) => {
+            const added = playback.addToEnd(t);
+            if (i === 0) firstEntry = added;
+          });
+          if (firstEntry) {
+            await playback.selectEntry(firstEntry.track, {
+              entryId: firstEntry.entryId,
+              originLabel: activePl.name,
+              recordHistory: true,
+            });
+          }
+          renderQueue();
+        });
+        plBar.appendChild(playAllBtn);
+      }
+      els.catalogBody.appendChild(plBar);
+
+      if (activePl.tracks.length === 0) {
+        els.catalogBody.appendChild(
+          createStateCard(
+            "Playlist vide",
+            "Ajoutez des titres depuis la recherche, l’historique ou vos favoris via le menu « + Playlist ».",
+            null,
+            null
+          )
+        );
+        return;
+      }
+
+      const list = el("ul", "catalog-list");
+      activePl.tracks.forEach((entry, index) => {
+        const li = el("li", "track-row");
+        const mainBtn = el("button", "track-main");
+        mainBtn.type = "button";
+        mainBtn.appendChild(el("span", "track-index", formatIndex(index)));
+        const thumb = createThumb(entry.thumbnail, "thumb-track");
+        if (thumb) mainBtn.appendChild(thumb);
+        const meta = el("span", "track-meta");
+        meta.appendChild(el("span", "track-title", entry.title || "Titre"));
+        const sub = [entry.artist || entry.channel || "Artiste inconnu", entry.album]
+          .filter(Boolean)
+          .join(" · ");
+        meta.appendChild(el("span", "track-sub", sub));
+        mainBtn.appendChild(meta);
+        mainBtn.addEventListener("click", async () => {
+          const qEntry = playback.ensureInQueue(entry, { position: "next" });
+          await playback.selectEntry(entry, {
+            entryId: qEntry ? qEntry.entryId : null,
+            originLabel: activePl.name,
+            recordHistory: true,
+          });
+          renderQueue();
+        });
+        li.appendChild(mainBtn);
+
+        const playNextBtn = el("button", "track-queue-btn", "↳");
+        playNextBtn.type = "button";
+        playNextBtn.title = "Lire ensuite";
+        playNextBtn.setAttribute("aria-label", "Lire ensuite : " + (entry.title || "Titre"));
+        playNextBtn.addEventListener("click", () => {
+          playback.playNext(entry);
+          els.liveStatus.textContent = "Placé ensuite dans la file : " + (entry.title || "Titre") + ".";
+          renderQueue();
+        });
+        li.appendChild(playNextBtn);
+
+        const removeBtn = el("button", "track-queue-btn", "×");
+        removeBtn.type = "button";
+        removeBtn.title = "Retirer de la playlist";
+        removeBtn.setAttribute("aria-label", "Retirer de la playlist : " + (entry.title || "Titre"));
+        removeBtn.addEventListener("click", () => {
+          personalPlaylists.removeTrack(activePl.id, entry);
+          els.liveStatus.textContent = "Retiré de « " + activePl.name + " ».";
+          renderHistoryCatalog();
+        });
+        li.appendChild(removeBtn);
+        list.appendChild(li);
+      });
+      els.catalogBody.appendChild(list);
+      return;
+    }
+
+    const createForm = document.createElement("form");
+    createForm.className = "playlist-create-form";
+    const nameInput = document.createElement("input");
+    nameInput.type = "text";
+    nameInput.className = "playlist-create-input";
+    nameInput.maxLength = 80;
+    nameInput.placeholder = "Nom de la nouvelle playlist…";
+    nameInput.setAttribute("aria-label", "Nom de la nouvelle playlist RMusic");
+    const createBtn = el("button", "btn-header-action", "Créer");
+    createBtn.type = "submit";
+    createForm.appendChild(nameInput);
+    createForm.appendChild(createBtn);
+    createForm.addEventListener("submit", (event) => {
+      event.preventDefault();
+      const created = personalPlaylists.create(nameInput.value);
+      if (created) {
+        els.liveStatus.textContent = "Playlist créée : « " + created.name + " ».";
+        nameInput.value = "";
+        renderHistoryCatalog();
+      } else {
+        els.liveStatus.textContent = "Saisissez un nom de playlist valide.";
+      }
+    });
+    bar.appendChild(createForm);
+
+    if (lists.length === 0) {
+      els.catalogBody.appendChild(
+        createStateCard(
+          "Aucune playlist personnelle",
+          "Créez une playlist ci-dessus pour organiser vos titres dans RMusic.",
+          null,
+          null
+        )
+      );
+      return;
+    }
+
+    const list = el("ul", "catalog-list");
+    lists.forEach((pl, index) => {
+      const li = el("li", "track-row");
+      if (uiState.renamingPersonalPlaylistId === pl.id) {
+        const renameForm = document.createElement("form");
+        renameForm.className = "playlist-create-form";
+        const rInput = document.createElement("input");
+        rInput.type = "text";
+        rInput.className = "playlist-create-input";
+        rInput.maxLength = 80;
+        rInput.value = pl.name;
+        rInput.setAttribute("aria-label", "Nouveau nom pour " + pl.name);
+        const saveBtn = el("button", "btn-header-action", "OK");
+        saveBtn.type = "submit";
+        const cancelBtn = el("button", "track-queue-btn", "×");
+        cancelBtn.type = "button";
+        cancelBtn.setAttribute("aria-label", "Annuler le renommage");
+        cancelBtn.addEventListener("click", () => {
+          uiState.renamingPersonalPlaylistId = null;
+          renderHistoryCatalog();
+        });
+        renameForm.appendChild(rInput);
+        renameForm.appendChild(saveBtn);
+        renameForm.appendChild(cancelBtn);
+        renameForm.addEventListener("submit", (event) => {
+          event.preventDefault();
+          if (personalPlaylists.rename(pl.id, rInput.value)) {
+            uiState.renamingPersonalPlaylistId = null;
+            els.liveStatus.textContent = "Playlist renommée.";
+            renderHistoryCatalog();
+          }
+        });
+        li.appendChild(renameForm);
+        list.appendChild(li);
+        return;
+      }
+
+      const mainBtn = el("button", "track-main");
+      mainBtn.type = "button";
+      mainBtn.appendChild(el("span", "track-index", formatIndex(index)));
+      const meta = el("span", "track-meta");
+      meta.appendChild(el("span", "track-title", pl.name));
+      meta.appendChild(
+        el(
+          "span",
+          "track-sub",
+          pl.tracks.length + (pl.tracks.length <= 1 ? " titre" : " titres")
+        )
+      );
+      mainBtn.appendChild(meta);
+      mainBtn.addEventListener("click", () => {
+        uiState.activePersonalPlaylistId = pl.id;
+        renderHistoryCatalog();
+      });
+      li.appendChild(mainBtn);
+
+      const renameBtn = el("button", "track-queue-btn", "✎");
+      renameBtn.type = "button";
+      renameBtn.title = "Renommer";
+      renameBtn.setAttribute("aria-label", "Renommer : " + pl.name);
+      renameBtn.addEventListener("click", () => {
+        uiState.renamingPersonalPlaylistId = pl.id;
+        renderHistoryCatalog();
+      });
+      li.appendChild(renameBtn);
+
+      const delBtn = el("button", "track-queue-btn", "×");
+      delBtn.type = "button";
+      delBtn.title = "Supprimer";
+      delBtn.setAttribute("aria-label", "Supprimer : " + pl.name);
+      delBtn.addEventListener("click", () => {
+        personalPlaylists.remove(pl.id);
+        els.liveStatus.textContent = "Playlist supprimée : « " + pl.name + " ».";
+        renderHistoryCatalog();
+      });
+      li.appendChild(delBtn);
+      list.appendChild(li);
+    });
+    els.catalogBody.appendChild(list);
+  }
+
   function renderHistoryCatalog() {
     clearChildren(els.catalogBody);
     const isFavTab = uiState.historyTab === "favorites";
-    els.catalogHeading.textContent = isFavTab ? "Favoris" : "Historique d’écoute";
+    const isPlaylistsTab = uiState.historyTab === "playlists";
+    els.catalogHeading.textContent = isPlaylistsTab
+      ? "Mes playlists"
+      : isFavTab
+        ? "Favoris"
+        : "Historique d’écoute";
     const recent = libraryStore.getRecent();
     const favs = libraryStore.getFavorites();
+    const personalLists = personalPlaylists.list();
     const items = isFavTab ? favs : recent;
-    els.catalogCount.textContent = String(items.length);
+    els.catalogCount.textContent = String(isPlaylistsTab ? personalLists.length : items.length);
     if (els.catalogQueueAll) {
       els.catalogQueueAll.hidden = true;
     }
@@ -1845,9 +2118,10 @@ function mountStudioUi() {
     const recentTab = el("button", "library-tab", "Historique (" + recent.length + ")");
     recentTab.type = "button";
     recentTab.setAttribute("role", "tab");
-    recentTab.setAttribute("aria-selected", isFavTab ? "false" : "true");
+    recentTab.setAttribute("aria-selected", !isFavTab && !isPlaylistsTab ? "true" : "false");
     recentTab.addEventListener("click", () => {
       uiState.historyTab = "recent";
+      uiState.activePersonalPlaylistId = null;
       renderHistoryCatalog();
     });
     const favTab = el("button", "library-tab", "Favoris (" + favs.length + ")");
@@ -1856,13 +2130,24 @@ function mountStudioUi() {
     favTab.setAttribute("aria-selected", isFavTab ? "true" : "false");
     favTab.addEventListener("click", () => {
       uiState.historyTab = "favorites";
+      uiState.activePersonalPlaylistId = null;
+      renderHistoryCatalog();
+    });
+    const plTab = el("button", "library-tab", "Mes playlists (" + personalLists.length + ")");
+    plTab.type = "button";
+    plTab.setAttribute("role", "tab");
+    plTab.setAttribute("aria-selected", isPlaylistsTab ? "true" : "false");
+    plTab.addEventListener("click", () => {
+      uiState.historyTab = "playlists";
+      uiState.activePersonalPlaylistId = null;
       renderHistoryCatalog();
     });
     tabs.appendChild(recentTab);
     tabs.appendChild(favTab);
+    tabs.appendChild(plTab);
     bar.appendChild(tabs);
 
-    if (!isFavTab && recent.length > 0) {
+    if (!isFavTab && !isPlaylistsTab && recent.length > 0) {
       const clearBtn = el("button", "home-section-link", "Vider l’historique");
       clearBtn.type = "button";
       clearBtn.addEventListener("click", () => {
@@ -1873,6 +2158,11 @@ function mountStudioUi() {
       bar.appendChild(clearBtn);
     }
     els.catalogBody.appendChild(bar);
+
+    if (isPlaylistsTab) {
+      renderPersonalPlaylistsTab(bar);
+      return;
+    }
 
     if (items.length === 0) {
       els.catalogBody.appendChild(
@@ -1948,6 +2238,10 @@ function mountStudioUi() {
         renderHistoryCatalog();
       });
       li.appendChild(favBtn);
+      const addPlSel = createAddToPlaylistControl(entry);
+      if (addPlSel) {
+        li.appendChild(addPlSel);
+      }
       list.appendChild(li);
     });
     els.catalogBody.appendChild(list);
@@ -2294,6 +2588,11 @@ function mountStudioUi() {
         renderCatalog(controller.getSnapshot());
       });
       li.appendChild(favBtn);
+
+      const addPlSel = createAddToPlaylistControl(track);
+      if (addPlSel) {
+        li.appendChild(addPlSel);
+      }
 
       const playNextBtn = el("button", "track-queue-btn", "↳");
       playNextBtn.type = "button";

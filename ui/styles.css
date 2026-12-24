@@ -2138,6 +2138,46 @@
   background: rgba(255, 255, 255, 0.1);
 }
 
+.playlist-create-form {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  flex: 1 1 220px;
+  min-width: 0;
+}
+
+.playlist-create-input {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 32px;
+  padding: 0 0.7rem;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(255, 255, 255, 0.06);
+  color: inherit;
+  font-size: 0.84rem;
+}
+
+.playlist-create-input::placeholder {
+  color: rgba(255, 232, 234, 0.5);
+}
+
+.track-playlist-select {
+  height: 28px;
+  max-width: 112px;
+  padding: 0 0.4rem;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(24, 16, 20, 0.85);
+  color: rgba(255, 235, 238, 0.88);
+  font-size: 0.76rem;
+  cursor: pointer;
+}
+
+.track-playlist-select:hover {
+  border-color: rgba(255, 195, 198, 0.36);
+}
+
 .home-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(148px, 1fr));

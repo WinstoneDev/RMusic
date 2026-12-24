@@ -1,5 +1,16 @@
 # Journal des changements
 
+## 0.4.4 — Playlists personnelles RMusic
+- Nouveau module ES pur `ui/personal_playlists.js` : création, renommage, suppression et gestion de playlists personnelles locales persistées (sans jeton OAuth ni URL brute), dédoublonnées par `trackId`.
+- Nouvel onglet accessible **`Mes playlists`** dans la vue Bibliothèque (`ui/app.js`, `ui/styles.css`) avec création/renommage en ligne, suppression, ouverture et **Tout lire** vers la file RMusic.
+- Sélecteur compact **`+ Playlist`** sur les résultats de recherche, playlists, historique et favoris.
+- Nouvelle suite hors ligne `ui/tests/personal_playlists.test.js` intégrée à `.github/workflows/ci.yml`.
+
+## 0.4.3 — Enchaînement automatique fiable en fin de piste
+- Correction de `advance_ended_seq` (`src-tauri/src/ytm_session.rs`) : détection de la fin naturelle même lorsque YouTube Music passe directement à une autre piste entre deux polls (autoplay).
+- Correction de `READ_SCRIPT` (`src-tauri/src/ytm.rs`) : priorité à `v.ended` lorsque `playerState` retourne temporairement `2` (pause).
+- Vérifié en conditions réelles dans `rmusic.exe`.
+
 ## 0.4.2 — Accueil dynamique & Bibliothèque complète (Historique / Favoris)
 - L’accueil affiche désormais les véritables **écoutes récentes qualifiées** (`libraryStore.getRecent()`) avec pochettes et reprise en file RMusic au lieu de l’ancien `uiState.localHistory`.
 - Ajout des onglets accessibles **`Historique`** et **`Favoris`** dans la vue Bibliothèque (`ui/app.js`, `ui/styles.css`) pour consulter l’intégralité des favoris (non limités aux 6 de l’accueil) et des écoutes avec **dates formatées** (`playedAt` / `addedAt`), lien fiche artiste, action **Lire ensuite** (`↳`) et bouton **Vider l’historique**.
