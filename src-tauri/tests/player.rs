@@ -104,6 +104,7 @@ fn player_lifecycle_rejects_expired_session_and_remote_privilege() {
             .select(
                 SelectInput {
                     track_ref: track_ref.clone(),
+                    bounds: None,
                 },
                 now
             )
@@ -120,7 +121,13 @@ fn player_lifecycle_rejects_expired_session_and_remote_privilege() {
     let after_expiry = now + Duration::from_secs(11);
     assert_eq!(
         state
-            .select(SelectInput { track_ref }, after_expiry)
+            .select(
+                SelectInput {
+                    track_ref,
+                    bounds: None,
+                },
+                after_expiry,
+            )
             .unwrap_err(),
         "signed_out"
     );

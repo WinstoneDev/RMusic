@@ -331,6 +331,8 @@ function mountStudioUi() {
     lyricsTrackRef: null,
     lyrics: null,
     activeLyricIdx: -1,
+    lyricsFollowLive: true,
+    lyricsProgrammaticScrollUntil: 0,
     localTrack: null, // piste sélectionnée localement (aucune fenêtre vidéo ouverte)
     localOriginLabel: "",
     queueCollapsed: true,
@@ -392,6 +394,7 @@ function mountStudioUi() {
     lyricsPanel: document.getElementById("listening-lyrics-panel"),
     lyricsSourceBadge: document.getElementById("lyrics-source-badge"),
     lyricsBody: document.getElementById("lyrics-body"),
+    lyricsFollowBtn: document.getElementById("lyrics-follow-btn"),
     lyricsImportBtn: document.getElementById("lyrics-import-btn"),
     lyricsFileInput: document.getElementById("lyrics-file-input"),
     stageUpNext: document.getElementById("stage-up-next"),
@@ -1223,12 +1226,16 @@ function mountStudioUi() {
       node.setAttribute("data-active", idx === nextActive ? "true" : "false");
       node.setAttribute("data-past", nextActive >= 0 && idx < nextActive ? "true" : "false");
     });
-    if (nextActive >= 0 && nodes[nextActive] && uiState.view === "listening") {
+    if (nextActive >= 0 && nodes[nextActive] && uiState.view === "listening" && uiState.lyricsFollowLive) {
       const reduced = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      uiState.lyricsProgrammaticScrollUntil = Date.now() + 650;
       nodes[nextActive].scrollIntoView({
         behavior: reduced ? "auto" : "smooth",
         block: "center",
       });
+    }
+    if (els.lyricsFollowBtn) {
+      els.lyricsFollowBtn.hidden = uiState.lyricsFollowLive || !isSynced;
     }
   }
 
@@ -3322,6 +3329,29 @@ function mountStudioUi() {
 
   if (els.queueNextAction) {
     els.queueNextAction.addEventListener("click", handleManualNext);
+  }
+
+  if (els.lyricsBody && els.lyricsFollowBtn) {
+    els.lyricsBody.addEventListener("scroll", () => {
+      if (Date.now() < uiState.lyricsProgrammaticScrollUntil) return;
+      if (uiState.lyrics && uiState.lyrics.format !== "plain" && uiState.lyricsFollowLive) {
+        uiState.lyricsFollowLive = false;
+        els.lyricsFollowBtn.hidden = false;
+      }
+    }, { passive: true });
+    els.lyricsFollowBtn.addEventListener("click", () => {
+      uiState.lyricsFollowLive = true;
+      els.lyricsFollowBtn.hidden = true;
+      const nodes = els.lyricsBody.querySelectorAll(".lyric-line");
+      if (uiState.activeLyricIdx >= 0 && nodes[uiState.activeLyricIdx]) {
+        const reduced = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+        uiState.lyricsProgrammaticScrollUntil = Date.now() + 650;
+        nodes[uiState.activeLyricIdx].scrollIntoView({
+          behavior: reduced ? "auto" : "smooth",
+          block: "center",
+        });
+      }
+    });
   }
 
   if (els.lyricsImportBtn && els.lyricsFileInput) {

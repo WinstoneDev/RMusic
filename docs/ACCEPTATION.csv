@@ -1,6 +1,6 @@
 ID;Lot;Résultat attendu;État;Preuve;Remarque
-R01;Identité;Nom final - Topic nettoyé uniquement dans le champ artistique;Partiel (UI+JS vérifiés);ui/tests/artist_credits.test.js;cargo test bloqué (link.exe absent)
-R02;Identité;Noms composés et caractères internationaux inchangés;Partiel (UI+JS vérifiés);ui/tests/artist_credits.test.js;AC/DC, Jay-Z, A-ha, Unicode couverts en JS
+R01;Identité;Nom final - Topic nettoyé uniquement dans le champ artistique;OK (unitaires Rust+JS);artist_credits.rs + artist_credits.test.js;cargo test + UI tests OK
+R02;Identité;Noms composés et caractères internationaux inchangés;OK (unitaires Rust+JS);artist_credits.rs + artist_credits.test.js;AC/DC, Jay-Z, A-ha, Unicode couverts
 R03;Identité;Deux feats cliquables ouvrent deux fiches distinctes;Partiel (raccordé);ui/app.js;Recette visuelle réelle à effectuer
 R04;Identité;Homonyme et mauvaise édition rejetés;À tester;;Validation MusicBrainz non encore intégrée
 R05;Identité;Favori relancé après changement de génération, bon titre ou erreur explicite;Partiel (JS vérifié);ui/tests/history.test.js;trackId stable implémenté
@@ -12,7 +12,7 @@ R10;Google;Quota épuisé sans boucle de tentatives;Partiel (Rust);src-tauri/src
 R11;Google;WebView distante sans droits Tauri;OK (politique existante);src-tauri/src/commands.rs (validate_tauri_caller);Maintenu
 R12;Likes;Note existante visible partout;Partiel (mini-lecteur);ui/studio.html (#transport-yt-like), ui/tests/client-youtube.test.js;Lecture seule sous youtube.readonly
 R13;Likes;Like explicite confirmé puis visible sur le compte autorisé;Bloqué (décision D21);docs/DECISIONS.md (D21);Scope youtube.force-ssl non activé en production
-R14;Likes;Retrait par none sans dislike;Partiel (Rust);src-tauri/src/youtube_ratings.rs;cargo test requis (MSVC)
+R14;Likes;Retrait par none sans dislike;OK (unitaire Rust);src-tauri/src/youtube_ratings.rs;rate_url_allows_only_like_and_none OK
 R15;Likes;Double clic sans écriture concurrente;À tester;;En attente d'activation éventuelle de D21
 R16;Likes;Échec réseau avec restauration ou relecture;À tester;;En attente d'activation éventuelle de D21
 R17;Likes;Réponse tardive A sans impact sur B;OK (JS vérifié);ui/app.js (trackRef guard), ui/tests/client-youtube.test.js;Testé en unitaire
@@ -33,7 +33,7 @@ R31;Paroles;Texte simple sans animation inventée;OK (JS vérifié);ui/tests/lyr
 R32;Paroles;LRC avec décalage et plusieurs horodatages;OK (JS vérifié);ui/tests/lyrics_parser.test.js;Offset et multi-timestamps couverts
 R33;Paroles;Enhanced LRC et TTML avec mots et duos;OK (JS vérifié);ui/tests/lyrics_parser.test.js;Mots et voix duos couverts
 R34;Paroles;Pause, seek, attente et reprise synchronisés;À tester;;Recette lecture réelle à effectuer
-R35;Paroles;Défilement manuel puis retour au direct;À tester;;Contrôle dédié à ajouter
+R35;Paroles;Défilement manuel puis retour au direct;Partiel (raccordé);ui/studio.html (#lyrics-follow-btn) + ui/app.js;Recette visuelle réelle à effectuer
 R36;Paroles;Changement rapide sans anciennes paroles;Partiel (code);ui/app.js (lyricsTrackRef reset);Recette réelle à effectuer
 R37;Paroles;Mouvements réduits et accès clavier;OK (code);ui/app.js (prefers-reduced-motion);Boutons clavier natifs
 R38;Paroles;Source absente ou non autorisée sans fuite de texte;OK (conception);ui/app.js;Import local utilisateur uniquement
@@ -45,7 +45,7 @@ R43;Lecteur;Contenu non intégrable avec lien officiel;À tester;;À finaliser a
 R44;Lecteur;File A B C avec fin double sans saut;OK (JS vérifié);ui/tests/playback.test.js;Dédoublonnage endedSeq couvert
 R45;Lecteur;Aléatoire sans répétition avant épuisement et aperçu stable;OK (JS vérifié);ui/tests/playback.test.js;Fisher-Yates stable
 R46;Lecteur;Réduction et restauration conformes;À tester;;Recette Windows 11 à faire
-R47;Livraison;CI Rust et JS complète avec sorties;Partiel;ui: 11/11 OK, clippy+fmt OK;cargo test bloqué (link.exe absent)
+R47;Livraison;CI Rust et JS complète avec sorties;OK (local MSVC+Node);70 tests Rust + 12 suites UI OK;2 tests GUI ignorés (session graphique)
 R48;Livraison;Installation et redémarrage Windows vérifiés;À tester;;Packaging signé Windows à valider
 R49;Livraison;Licences, consentement et confidentialité documentés;Partiel;docs/DECISIONS.md (D21), SECURITY.md;Politique publique / OAuth à finaliser
 R50;Livraison;Aucune donnée fictive dans le paquet de production;OK (audit statique);ui/;Données de test isolées dans ui/tests/

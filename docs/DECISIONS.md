@@ -258,5 +258,15 @@ Conformément à la revue Google (`02-GOOGLE.md`), la portée par défaut de RMu
 - **Usage strictement borné** : si ce profil est un jour activé, `src-tauri/src/youtube_ratings.rs` n’expose que `videos.getRating` et `videos.rate` limité à `like` ou `none` (jamais `dislike`). Aucune méthode d’écriture générique n’est exposée au JS.
 - **Refus et retour arrière** : un refus ou une annulation conserve l’accès en lecture seule (`youtube.readonly`). Un like YouTube n’est jamais remplacé silencieusement par un favori local RMusic.
 - **Jetons** : exclusivement en mémoire Rust, détruits à expiration, déconnexion, changement de compte ou fermeture.
+
+<a id="d22"></a>
+## D22 · Sortie de la WebView `ytm_session` masquée avant diffusion publique
+
+Conformément à [D20](#d20) et au cahier des charges (`02-GOOGLE.md`, `R41`), le chemin `commands::select` → `ytm_session::YtmSession::open_track` (WebView `ytm-player` masquée héritée de [D19](#d19)) est **strictement interdit pour toute diffusion publique**.
+
+- **Architecture cible pour la bêta publique** : réactiver la surface officielle visible (`player::open_studio_player`, dimensions minimales 200 × 200 px, cible 480 × 270 px 16:9, sans masquage ni recouvrement, Referer Windows `https://<PACKAGE_ID.name>/` validé en T04/D18).
+- **Repli explicite** : lorsqu’une vidéo refuse l’intégration (`embeddable = false` ou erreur lecteur officiel), afficher une carte honnête proposant l’ouverture sur le site officiel dans le navigateur système.
+- **Audio seul** : jamais simulé ni proposé pour YouTube tant qu’un fournisseur compatible `audioOnly` n’est pas autorisé.
+- **Contrôle de build** : aucune version de diffusion publique (`1.0.0`) ne peut être publiée tant que `R41` reste bloqué sur `D19`.
 2. **2A — Recentrage hors audio local** : la page Musique locale et les imports de fichiers/dossiers sont retirés de l’expérience principale (Jalon 2). Le moteur audio local reste temporairement gelé dans Git.
 3. **3B — Règle OAuth [D14](#d14) différée** : le jeton `youtube.readonly` reste strictement en mémoire Rust pour l’instant. La distinction UX entre autorisation API et session du site sera clarifiée au Jalon 3, et toute évolution de la persistance OAuth fera l’objet d’une décision explicite ultérieure.
