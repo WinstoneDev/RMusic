@@ -1078,7 +1078,7 @@
   /* Mini-lecteur persistant */
   .transport-shell {
     border-radius: var(--r-mini);
-    padding: 12px 24px;
+    padding: 12px 24px 16px;
     display: grid;
     grid-template-columns: minmax(0, 1fr) minmax(0, 2.15fr) minmax(0, 1fr);
     align-items: center;

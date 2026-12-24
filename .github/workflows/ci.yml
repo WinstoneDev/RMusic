@@ -78,4 +78,4 @@ jobs:
 
       - name: Vérifier les tests UI hors ligne
         run: |
-          node --input-type=module -e "import { runSearchTests } from './ui/tests/search.test.js'; import { runPlaylistsTests } from './ui/tests/playlists.test.js'; import { runQueuePriorityTests } from './ui/tests/queue-priority.test.js'; import { runPlaybackTests } from './ui/tests/playback.test.js'; await runSearchTests(); await runPlaylistsTests(); await runQueuePriorityTests(); await runPlaybackTests(); console.log('UI_TESTS_OK');"
+          node --input-type=module -e "import { runSearchTests } from './ui/tests/search.test.js'; import { runPlaylistsTests } from './ui/tests/playlists.test.js'; import { runQueuePriorityTests } from './ui/tests/queue-priority.test.js'; import { runPlaybackTests } from './ui/tests/playback.test.js'; import { runHistoryTests } from './ui/tests/history.test.js'; await runSearchTests(); await runPlaylistsTests(); await runQueuePriorityTests(); await runPlaybackTests(); await runHistoryTests(); console.log('UI_TESTS_OK');"
