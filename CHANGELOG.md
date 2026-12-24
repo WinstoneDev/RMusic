@@ -1,6 +1,9 @@
 # Journal des changements
 
-## Non publié
+## 0.3.0.0 — Première bêta locale cohérente (Jalons 1 à 7)
+- Consolidation de la feuille de route issue de l’audit (`d605a7f`) : CI verte (`rustfmt`), décisions `D19`/`D20` (`1A, 2A, 3B`), `docs/ROADMAP.md`, recentrage sur `Accueil`, retrait de `Musique locale` et de la qualité audio simulée, chargement automatique des playlists, priorité de la file RMusic (`handleManualNext`), erreurs `player_control` honnêtes, nouvel `Accueil` musical et module `TheAudioDB` lecture seule (`src-tauri/src/metadata.rs`).
+- Packaging et vérification Windows MSIX **`0.3.0.0`**.
+- **Rappel avant distribution publique** : finaliser la validation de conformité du lecteur officiel visible (`D20`/`1A`), la vérification Google Cloud OAuth et les captures d’écran anonymisées.
 
 ### 0.2.4.0 — Jalon 6 · Enrichissement métadonnées TheAudioDB
 - Ajout de `src-tauri/src/metadata.rs` : client lecture seule HTTPS (redirections et proxy auto désactivés, aucun jeton Google transmis, corps borné à 256 Kio, cache mémoire borné à 128 entrées).

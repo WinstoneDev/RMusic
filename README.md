@@ -6,7 +6,7 @@
 
 [![Platform](https://img.shields.io/badge/platform-Windows%2011%20%7C%20macOS%20(wip)%20%7C%20Linux%20(wip)-1f45c4)](#plateformes-et-prérequis)
 [![Stack](https://img.shields.io/badge/stack-Rust%20%7C%20Tauri%202%20%7C%20Vanilla%20JS-4a1525)](#architecture)
-[![Version](https://img.shields.io/badge/version-0.1.8.1%20(prototype)-8f1d38)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-0.3.0.0%20(beta%20locale)-8f1d38)](CHANGELOG.md)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
 *Projet indépendant, non officiel et sans affiliation avec Google ou YouTube.*
