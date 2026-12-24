@@ -3016,10 +3016,95 @@ function mountStudioUi() {
   if (els.viewBackBtn) {
     els.viewBackBtn.addEventListener("click", () => setView("library"));
   }
+  function isEditableTarget(target) {
+    if (!target || typeof target.tagName !== "string") {
+      return false;
+    }
+    const tag = target.tagName.toUpperCase();
+    return (
+      tag === "INPUT" ||
+      tag === "TEXTAREA" ||
+      tag === "SELECT" ||
+      Boolean(target.isContentEditable)
+    );
+  }
+
   document.addEventListener("keydown", (event) => {
     if (event.key === "Escape" && uiState.view === "listening") {
       event.preventDefault();
       setView("library");
+      return;
+    }
+    if ((event.ctrlKey || event.metaKey) && !event.shiftKey && event.key.toLowerCase() === "k") {
+      event.preventDefault();
+      if (els.searchInput) {
+        els.searchInput.focus();
+        els.searchInput.select();
+      }
+      return;
+    }
+    if (isEditableTarget(event.target)) {
+      return;
+    }
+    if (event.altKey && !event.ctrlKey && !event.metaKey && event.key === "ArrowRight") {
+      event.preventDefault();
+      handleManualNext();
+      return;
+    }
+    if (event.altKey && !event.ctrlKey && !event.metaKey && event.key === "ArrowLeft") {
+      event.preventDefault();
+      if (playback) {
+        const capsPrev = Boolean(
+          uiState.playback && uiState.playback.capabilities && uiState.playback.capabilities.previous
+        );
+        playback.goPrevious({ capabilitiesPrevious: capsPrev }).then(() => renderQueue());
+      }
+      return;
+    }
+    if ((event.ctrlKey || event.metaKey) && event.shiftKey) {
+      const k = event.key.toLowerCase();
+      if (k === "l") {
+        event.preventDefault();
+        toggleQueue();
+        return;
+      }
+      if (k === "s" && playback) {
+        event.preventDefault();
+        const on = playback.toggleShuffle();
+        els.liveStatus.textContent = on
+          ? "Lecture aléatoire activée."
+          : "Lecture aléatoire désactivée.";
+        return;
+      }
+      if (k === "r" && playback) {
+        event.preventDefault();
+        const mode = playback.cycleRepeat();
+        const label =
+          mode === "one"
+            ? "Répétition du titre activée."
+            : mode === "all"
+              ? "Répétition de la file activée."
+              : "Répétition désactivée.";
+        els.liveStatus.textContent = label;
+        return;
+      }
+    }
+    if (
+      event.code === "Space" &&
+      !event.ctrlKey &&
+      !event.metaKey &&
+      !event.altKey &&
+      !event.shiftKey
+    ) {
+      const tag = event.target && event.target.tagName ? event.target.tagName.toUpperCase() : "";
+      if (tag === "BUTTON" || tag === "A" || tag === "SUMMARY") {
+        return;
+      }
+      const caps = (uiState.playback && uiState.playback.capabilities) || {};
+      if (caps.playPause) {
+        event.preventDefault();
+        client.playerControl("toggle").then(applyPlaybackState).catch(() => {});
+      }
     }
   });
 

@@ -1,5 +1,15 @@
 # Journal des changements
 
+## 0.4.5 — Raccourcis clavier de lecture accessibles
+- Ajout de raccourcis clavier dans `ui/app.js` respectant WCAG 2.2 AA (désactivés dans les champs de saisie et ne détournent pas `Espace` sur un bouton/lien) :
+  - `Espace` : lecture / pause
+  - `Ctrl+K` : focus recherche
+  - `Alt+→` / `Alt+←` : suivant / précédent dans la file RMusic
+  - `Ctrl+Shift+L` : afficher / masquer la file
+  - `Ctrl+Shift+S` : aléatoire
+  - `Ctrl+Shift+R` : répétition (`off` / `all` / `one`)
+  - `Échap` : quitter la vue Écoute
+
 ## 0.4.4 — Playlists personnelles RMusic
 - Nouveau module ES pur `ui/personal_playlists.js` : création, renommage, suppression et gestion de playlists personnelles locales persistées (sans jeton OAuth ni URL brute), dédoublonnées par `trackId`.
 - Nouvel onglet accessible **`Mes playlists`** dans la vue Bibliothèque (`ui/app.js`, `ui/styles.css`) avec création/renommage en ligne, suppression, ouverture et **Tout lire** vers la file RMusic.
