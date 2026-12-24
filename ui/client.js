@@ -273,6 +273,14 @@ export function createStudioClient(options = {}) {
       return sanitizeStatus(response, "closed");
     },
 
+    async openOfficialLink(trackRef) {
+      if (!isValidRef(trackRef)) {
+        throw makeClientError("invalid");
+      }
+      const response = await call("open_official_link", { trackRef });
+      return sanitizeStatus(response, "opened");
+    },
+
     async ytmOpenLogin() {
       const response = await call("ytm_open_login", {});
       return sanitizeStatus(response, "opened");

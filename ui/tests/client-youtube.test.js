@@ -51,6 +51,9 @@ export async function runClientYoutubeTests() {
           canWrite: false,
         };
       }
+      if (cmd === "open_official_link") {
+        return { status: "opened" };
+      }
       throw new Error("unexpected:" + cmd);
     },
   });
@@ -78,5 +81,10 @@ export async function runClientYoutubeTests() {
   const mismatched = await client.trackRating("trk_1_999");
   assert.deepEqual(mismatched, { trackRef: "trk_1_999", rating: "unknown", canWrite: false });
 
-  console.log("OK client YouTube library & rating tests (liked, subs, trends, rating, sanitize)");
+  // Official link fallback validates trackRef and never passes raw URLs
+  const opened = await client.openOfficialLink("trk_1_1");
+  assert.deepEqual(opened, { status: "opened" });
+  await assert.rejects(() => client.openOfficialLink("https://evil.test"));
+
+  console.log("OK client YouTube library & rating tests (liked, subs, trends, rating, official link, sanitize)");
 }

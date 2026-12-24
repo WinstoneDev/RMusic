@@ -8,6 +8,7 @@ pub mod local_commands;
 pub mod local_library;
 pub mod lyrics;
 pub mod metadata;
+pub mod musicbrainz;
 pub mod navigation;
 mod oauth;
 mod platform;
@@ -46,6 +47,7 @@ pub fn run() {
             commands::music_trends,
             commands::track_rating,
             commands::select,
+            commands::open_official_link,
             commands::resize_player,
             commands::close_player,
             commands::ytm_open_login,

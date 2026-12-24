@@ -241,3 +241,32 @@ fn discards_late_response_after_session_clear() {
         .search(&mut session, &transport, "q", None, 5, now)
         .is_ok());
 }
+
+#[test]
+fn quota_403_and_429_do_not_retry_in_a_loop() {
+    let now = Instant::now();
+    let mut session = signed_in_session(now);
+    let mut client = YoutubeClient::new();
+
+    for (status, body) in [
+        (403, r#"{"error":{"errors":[{"reason":"quotaExceeded"}]}}"#),
+        (
+            429,
+            r#"{"error":{"errors":[{"reason":"rateLimitExceeded"}]}}"#,
+        ),
+    ] {
+        let transport = MockTransport::new(vec![Ok(HttpResponse {
+            status,
+            body: body.to_owned(),
+        })]);
+        let err = client
+            .search(&mut session, &transport, "q", None, 5, now)
+            .unwrap_err();
+        assert_eq!(err, ApiError::Quota);
+        assert_eq!(
+            transport.seen_urls.borrow().len(),
+            1,
+            "quota error must not trigger retry loops"
+        );
+    }
+}

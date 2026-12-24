@@ -345,6 +345,7 @@ function mountStudioUi() {
     artistData: null,
     artistError: "",
     activeAlbum: null,
+    failedTrackRef: null,
     ytLibraryGen: 0,
     ytLikedVideos: { items: [], next: null, loading: false, error: "", loaded: false },
     ytSubscriptions: { items: [], next: null, loading: false, error: "", loaded: false },
@@ -393,6 +394,7 @@ function mountStudioUi() {
     importFilesBtn: document.getElementById("import-files-btn"),
     importFolderBtn: document.getElementById("import-folder-btn"),
     ytmLoginBtn: document.getElementById("ytm-login-btn"),
+    openOfficialBtn: document.getElementById("open-official-btn"),
     lyricsPanel: document.getElementById("listening-lyrics-panel"),
     lyricsSourceBadge: document.getElementById("lyrics-source-badge"),
     lyricsBody: document.getElementById("lyrics-body"),
@@ -516,7 +518,26 @@ function mountStudioUi() {
   playback = createPlaybackController({
     queue,
     playlists,
-    selectTrack: (track) => controller.selectTrack(track),
+    selectTrack: async (track) => {
+      const res = await controller.selectTrack(track);
+      if (res && res.ok) {
+        uiState.failedTrackRef = null;
+        if (els.openOfficialBtn) {
+          els.openOfficialBtn.hidden = true;
+        }
+      } else if (
+        res &&
+        (res.code === "player" || res.code === "unavailable") &&
+        track &&
+        typeof track.trackRef === "string"
+      ) {
+        uiState.failedTrackRef = track.trackRef;
+        if (els.openOfficialBtn) {
+          els.openOfficialBtn.hidden = false;
+        }
+      }
+      return res;
+    },
     playerControl: (action, value) => client.playerControl(action, value),
     onTrackSelected: (track, originLabel) => {
       uiState.localTrack = { ...track };
@@ -1593,6 +1614,9 @@ function mountStudioUi() {
     }
     if (els.importFolderBtn) {
       els.importFolderBtn.hidden = !showImport;
+    }
+    if (els.openOfficialBtn) {
+      els.openOfficialBtn.hidden = !uiState.failedTrackRef;
     }
     if (els.ytmLoginBtn) {
       const needsLogin = uiState.ytmSignedIn === false;
@@ -3231,6 +3255,18 @@ function mountStudioUi() {
   if (els.importFolderBtn) {
     els.importFolderBtn.addEventListener("click", () => handleImport("folder"));
   }
+  if (els.openOfficialBtn) {
+    els.openOfficialBtn.addEventListener("click", async () => {
+      if (!uiState.failedTrackRef) return;
+      try {
+        await client.openOfficialLink(uiState.failedTrackRef);
+        els.liveStatus.textContent = "Titre ouvert sur YouTube dans le navigateur système.";
+      } catch (err) {
+        els.liveStatus.textContent = errorMessageFor(err);
+      }
+    });
+  }
+
   if (els.ytmLoginBtn) {
     els.ytmLoginBtn.addEventListener("click", async () => {
       try {

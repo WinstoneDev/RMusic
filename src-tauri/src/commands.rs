@@ -669,6 +669,23 @@ impl StudioState {
         Ok(StatusResponse { status: "opened" })
     }
 
+    pub(crate) fn resolve_official_watch_url(
+        &self,
+        track_ref: &str,
+        now: Instant,
+    ) -> Result<url::Url, &'static str> {
+        validate_ref(track_ref)?;
+        let mut data = self.lock().map_err(ApiError::as_code)?;
+        let generation = data.generation(now).map_err(ApiError::as_code)?;
+        let video_id = data
+            .client
+            .resolve_track_id(generation, track_ref)
+            .map_err(ApiError::as_code)?;
+        let raw = url::Url::parse(&format!("https://www.youtube.com/watch?v={video_id}"))
+            .map_err(|_| ApiError::Invalid.as_code())?;
+        crate::player::official_link(&raw).ok_or_else(|| ApiError::Invalid.as_code())
+    }
+
     pub(crate) fn resolve_track_destination(
         &self,
         input: SelectInput,
@@ -913,6 +930,25 @@ pub async fn select(
         return Err(ApiError::SignedOut.as_code());
     }
     state.set_player_open(true)?;
+    Ok(StatusResponse { status: "opened" })
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct OfficialLinkInput {
+    pub track_ref: String,
+}
+
+#[tauri::command]
+pub fn open_official_link(
+    webview: tauri::Webview,
+    request: tauri::ipc::Request<'_>,
+    state: tauri::State<'_, StudioState>,
+) -> Result<StatusResponse, &'static str> {
+    validate_tauri_caller(&webview, &request)?;
+    let input: OfficialLinkInput = parse_request_body(&request)?;
+    let url = state.resolve_official_watch_url(&input.track_ref, Instant::now())?;
+    crate::platform::open_system_browser(&url).map_err(|_| ApiError::Unavailable.as_code())?;
     Ok(StatusResponse { status: "opened" })
 }
 

@@ -2,13 +2,13 @@ ID;Lot;Résultat attendu;État;Preuve;Remarque
 R01;Identité;Nom final - Topic nettoyé uniquement dans le champ artistique;OK (unitaires Rust+JS);artist_credits.rs + artist_credits.test.js;cargo test + UI tests OK
 R02;Identité;Noms composés et caractères internationaux inchangés;OK (unitaires Rust+JS);artist_credits.rs + artist_credits.test.js;AC/DC, Jay-Z, A-ha, Unicode couverts
 R03;Identité;Deux feats cliquables ouvrent deux fiches distinctes;Partiel (raccordé);ui/app.js;Recette visuelle réelle à effectuer
-R04;Identité;Homonyme et mauvaise édition rejetés;À tester;;Validation MusicBrainz non encore intégrée
+R04;Identité;Homonyme et mauvaise édition rejetés;OK (unitaire Rust);src-tauri/src/musicbrainz.rs;Allowlist MusicBrainz HTTPS, rejet homonymes/éditions/dérive > 5 s/égalités ambiguës
 R05;Identité;Favori relancé après changement de génération, bon titre ou erreur explicite;Partiel (JS vérifié);ui/tests/history.test.js;trackId stable implémenté
 R06;Google;Lecture seule conservée si écriture refusée;Partiel (vérifié en code);src-tauri/src/https.rs, docs/DECISIONS.md (D21);/videos/rate bloqué sur le transport par défaut
 R07;Google;Aucun secret dans JS, disque, logs et fixtures;OK (audit statique);src-tauri/src/auth.rs, ui/client.js;Jetons en mémoire Rust uniquement
 R08;Google;Changement de compte sans ancienne réponse visible;Partiel (raccordé);ui/app.js (ytLibraryGen + resetYoutubeLibraryState);Recette multi-comptes réelle à faire
 R09;Google;Révocation et suppression purgent les données concernées;À tester;;Révocation OAuth distante à vérifier
-R10;Google;Quota épuisé sans boucle de tentatives;Partiel (Rust);src-tauri/src/api.rs (403 quota / 429);Tests bout en bout avec quota simulé à compléter
+R10;Google;Quota épuisé sans boucle de tentatives;OK (test intégration Rust);src-tauri/tests/api.rs (quota_403_and_429_do_not_retry_in_a_loop);1 seule requête sur 403 quota et 429
 R11;Google;WebView distante sans droits Tauri;OK (politique existante);src-tauri/src/commands.rs (validate_tauri_caller);Maintenu
 R12;Likes;Note existante visible partout;Partiel (mini-lecteur);ui/studio.html (#transport-yt-like), ui/tests/client-youtube.test.js;Lecture seule sous youtube.readonly
 R13;Likes;Like explicite confirmé puis visible sur le compte autorisé;Bloqué (décision D21);docs/DECISIONS.md (D21);Scope youtube.force-ssl non activé en production
@@ -41,7 +41,7 @@ R39;Lecteur;Compact visible aux quatre résolutions;À tester;;Recette Windows 1
 R40;Lecteur;Vidéo et Paroles sans double démarrage;À tester;;Remplacement lecteur officiel à finaliser
 R41;Lecteur;Aucun masquage ni recouvrement du lecteur officiel;Partiel (bascule code effectuée);commands.rs::select -> player::open_studio_player;Recette MSIX réelle requise (D18/D22)
 R42;Lecteur;Audio seul absent pour fournisseur incompatible;OK (code);src-tauri/src/provider.rs;Capacités explicites
-R43;Lecteur;Contenu non intégrable avec lien officiel;À tester;;À finaliser avec le lecteur officiel visible
+R43;Lecteur;Contenu non intégrable avec lien officiel;Partiel (raccordé + unitaire);commands.rs::open_official_link + ui/client.js + ui/studio.html (#open-official-btn);Recette visuelle réelle à faire
 R44;Lecteur;File A B C avec fin double sans saut;OK (JS vérifié);ui/tests/playback.test.js;Dédoublonnage endedSeq couvert
 R45;Lecteur;Aléatoire sans répétition avant épuisement et aperçu stable;OK (JS vérifié);ui/tests/playback.test.js;Fisher-Yates stable
 R46;Lecteur;Réduction et restauration conformes;À tester;;Recette Windows 11 à faire
