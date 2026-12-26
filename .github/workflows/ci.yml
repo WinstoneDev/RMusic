@@ -28,8 +28,8 @@ jobs:
 
       - name: Vérifier les documents et les modèles GitHub
         run: |
-          for file in AGENTS.md README.md CONTRIBUTING.md SECURITY.md LICENSE CHANGELOG.md \
-            docs/PLAN.md docs/DECISIONS.md docs/ESSAI.md docs/confidentialite.md \
+          for file in README.md CONTRIBUTING.md SECURITY.md LICENSE CHANGELOG.md \
+            docs/REGLES.md docs/PLAN.md docs/DECISIONS.md docs/ESSAI.md docs/confidentialite.md \
             .github/pull_request_template.md \
             .github/ISSUE_TEMPLATE/{config,bug,feature}.yml; do
             test -s "$file" || { echo "Fichier absent ou vide -- $file"; exit 1; }
@@ -56,7 +56,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            build-essential curl wget file pkg-config libssl-dev libxdo-dev \
+            build-essential curl wget file pkg-config libssl-dev libxdo-dev libasound2-dev \
             libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev patchelf
 
       - name: Préparer Rust stable

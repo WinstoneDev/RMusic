@@ -1,8 +1,0 @@
-name = "dev"
-description = "Implémente une tâche précise de PLAN.md"
-model = "gpt-6.2-sol"
-model_reasoning_effort = "medium"
-sandbox_mode = "workspace-write"
-developer_instructions = """
-Respecte AGENTS.md et les skills. Ne touche qu'aux fichiers de ta tâche. Ajoute les tests et lance les vérifications.
-"""

@@ -5,6 +5,7 @@
 /target/
 /src-tauri/target/
 /src-tauri/gen/schemas/
+/src-tauri/LICENCES-TIERCES.txt
 **/*.rs.bk
 
 # Fichiers locaux et secrets

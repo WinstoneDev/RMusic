@@ -1,6 +1,6 @@
 # Politique de confidentialité · RMusic
 
-**État** : brouillon pré-diffusion (aucune version publique publiée). RMusic est un lecteur de bureau **non officiel** et indépendant de Google et de YouTube.
+**État** : applicable à partir de la version 0.9.0. RMusic est un lecteur de bureau **non officiel** et indépendant de Google et de YouTube.
 
 ## 1. Aucun compte
 

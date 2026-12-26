@@ -10,7 +10,7 @@
 
 use reqwest::{
     blocking::{Client, Response},
-    header::{CONTENT_TYPE, RANGE, USER_AGENT},
+    header::{CONTENT_TYPE, LOCATION, RANGE, USER_AGENT},
 };
 use serde_json::{json, Value};
 use std::{
@@ -31,6 +31,8 @@ const MAX_VISITOR_CHARS: usize = 2_048;
 const MAX_TEXT_CHARS: usize = 512;
 const MAX_STREAM_BYTES: u64 = 2 * 1024 * 1024 * 1024;
 const RANGE_TIMEOUT: Duration = Duration::from_secs(12);
+/// Renvois suivis au plus entre serveurs audio pour une même plage.
+const MAX_REDIRECTS: usize = 3;
 /// Marge avant l'expiration annoncée d'une adresse de flux.
 const EXPIRY_MARGIN_SECS: u64 = 60;
 /// Formats audio acceptés : AAC 128 kbit/s, puis Opus, puis AAC réduit.
@@ -230,14 +232,24 @@ impl TrackFetcher {
     }
 
     fn get(&self, stream: &ResolvedStream, start: u64, end: u64) -> Result<Response, StreamError> {
-        self.client
-            .http
-            .get(stream.url.clone())
-            .header(USER_AGENT, CLIENT_USER_AGENT)
-            .header(RANGE, format!("bytes={start}-{end}"))
-            .timeout(RANGE_TIMEOUT)
-            .send()
-            .map_err(|_| StreamError::Offline)
+        let mut url = stream.url.clone();
+        for _ in 0..=MAX_REDIRECTS {
+            let response = self
+                .client
+                .http
+                .get(url.clone())
+                .header(USER_AGENT, CLIENT_USER_AGENT)
+                .header(RANGE, format!("bytes={start}-{end}"))
+                .timeout(RANGE_TIMEOUT)
+                .send()
+                .map_err(|_| StreamError::Offline)?;
+            if !matches!(response.status().as_u16(), 301 | 302 | 303 | 307 | 308) {
+                return Ok(response);
+            }
+            let location = response.headers().get(LOCATION);
+            url = redirect_target(&url, location.and_then(|value| value.to_str().ok()))?;
+        }
+        Err(StreamError::Player)
     }
 }
 
@@ -308,6 +320,15 @@ pub fn is_allowed_stream_url(url: &Url) -> bool {
         && url
             .host_str()
             .is_some_and(|host| host.ends_with(".googlevideo.com"))
+}
+
+/// Un serveur audio saturé renvoie vers un autre : seule une adresse qui passe
+/// le même contrôle que l'adresse d'origine est suivie.
+fn redirect_target(from: &Url, location: Option<&str>) -> Result<Url, StreamError> {
+    location
+        .and_then(|value| from.join(value).ok())
+        .filter(is_allowed_stream_url)
+        .ok_or(StreamError::Player)
 }
 
 fn number(value: &Value) -> Option<u64> {
@@ -441,6 +462,22 @@ mod tests {
             assert_eq!(parse_player(&value, ID, None), Err(expected));
         }
         assert_eq!(parse_player(&json!({}), ID, None), Err(StreamError::Player));
+    }
+
+    #[test]
+    fn follows_redirects_only_between_audio_servers() {
+        let from = Url::parse(URL).unwrap();
+        let other = "https://rr5---sn-other.googlevideo.com/videoplayback?expire=1";
+        assert_eq!(redirect_target(&from, Some(other)).unwrap().as_str(), other);
+        for refused in [
+            None,
+            Some("https://evil.example/videoplayback?expire=1"),
+            Some("http://rr5---sn-other.googlevideo.com/videoplayback?expire=1"),
+            Some("https://rr5---sn-other.googlevideo.com/autre"),
+            Some("//evil.example/videoplayback"),
+        ] {
+            assert_eq!(redirect_target(&from, refused), Err(StreamError::Player));
+        }
     }
 
     #[test]
