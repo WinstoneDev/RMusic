@@ -3,6 +3,7 @@
 ## 0.9.0 — Première version publiée : lecture directe et catalogue sans compte (D24, D25)
 - **Paquets** : installateurs Windows (x64, x86, ARM64), images disque macOS (ARM, Intel), paquets Linux AppImage, deb et rpm (x86_64, ARM64), construits par `.github/workflows/release.yml`.
 - **Corrigé** : les favoris, les playlists et l’historique sont conservés après la fermeture. La fenêtre s’ouvrait en mode privé et les perdait.
+- **Corrigé** : certains titres ne démarraient jamais. Les renvois d’un serveur audio de YouTube vers un autre sont maintenant suivis, uniquement vers `*.googlevideo.com`.
 - **Lecture** : les titres publics de YouTube sont lus par le moteur Rust, sans fenêtre YouTube ni téléchargement.
 - **Catalogue** : recherche et tendances sans compte. YouTube Data API, OAuth et la connexion Google sont supprimés.
 - **Retiré** : playlists, abonnements et likes YouTube. Les favoris, playlists RMusic et l’historique restent locaux.

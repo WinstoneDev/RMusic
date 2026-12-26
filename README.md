@@ -74,7 +74,7 @@ Les empreintes SHA-256 sont dans `SHA256SUMS.txt`, sur la [page de la version](h
 
 ### Limites connues
 - Après un redémarrage, un favori ou un titre de playlist doit réapparaître dans la recherche ou les tendances avant de pouvoir être relu.
-- Certaines vidéos très longues (plus d'une heure) ne démarrent pas.
+- YouTube refuse parfois toute lecture pendant une session, avec le message « YouTube refuse la lecture pour le moment ». RMusic ne contourne pas ce refus ; il disparaît en général au lancement suivant.
 - La touche multimédia « suivant » du clavier n'agit pas encore sur les titres en ligne.
 - La liste des raccourcis affichée dans les paramètres ne correspond pas encore à tous les raccourcis réels.
 
