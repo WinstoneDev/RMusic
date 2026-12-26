@@ -39,7 +39,6 @@ pub fn open_studio(app: &AppHandle) -> tauri::Result<WebviewWindow> {
     .fullscreen(false)
     .disable_drag_drop_handler()
     .devtools(false)
-    .incognito(true)
     .data_directory(profile)
     .on_navigation(is_allowed_studio_url)
     .on_new_window(|_, _| NewWindowResponse::Deny)

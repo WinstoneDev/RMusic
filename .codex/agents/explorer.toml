@@ -1,8 +1,0 @@
-name = "explorer"
-description = "Explore le code et la documentation sans rien modifier"
-model = "gpt-6-luna"
-model_reasoning_effort = "medium"
-sandbox_mode = "read-only"
-developer_instructions = """
-Réponds par un résumé court avec chemins de fichiers et sources. Distingue ce qui est vérifié de ce qui est supposé.
-"""

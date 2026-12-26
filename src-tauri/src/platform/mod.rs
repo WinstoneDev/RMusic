@@ -15,16 +15,12 @@ pub use windows::{install, ACCOUNT_SUPPORTED};
 #[cfg(target_os = "windows")]
 pub(crate) use windows::{current_package_matches, current_package_name};
 
-#[cfg(not(target_os = "windows"))]
-pub(crate) fn current_package_name() -> Option<String> {
-    None
-}
-
 #[cfg(target_os = "windows")]
 pub(crate) use windows::media_controls::{MediaAction, WindowsMediaControls};
 
 #[cfg(not(target_os = "windows"))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[allow(dead_code)] // Aucun adaptateur de touches multimédias hors Windows pour l'instant.
 pub(crate) enum MediaAction {
     Play,
     Pause,

@@ -1,0 +1,180 @@
+name: Paquets
+
+# Construit les paquets de chaque plateforme. Sur un tag v*, les ajoute à la
+# release brouillon du même nom, qu'un mainteneur relit puis publie.
+on:
+  push:
+    tags: ["v*"]
+  pull_request:
+    paths:
+      - .github/workflows/release.yml
+      - packaging/**
+      - src-tauri/tauri.conf.json
+      - src-tauri/Cargo.toml
+      - src-tauri/Cargo.lock
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  TAURI_CLI: "@tauri-apps/cli@2.13.1"
+
+jobs:
+  package:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: windows-x64, os: windows-2025, target: x86_64-pc-windows-msvc, bundles: nsis }
+          - { name: windows-x86, os: windows-2025, target: i686-pc-windows-msvc, bundles: nsis }
+          - { name: windows-arm64, os: windows-11-arm, target: aarch64-pc-windows-msvc, bundles: nsis }
+          - { name: macos-arm64, os: macos-15, target: aarch64-apple-darwin, bundles: "app,dmg" }
+          - { name: macos-intel, os: macos-15-intel, target: x86_64-apple-darwin, bundles: "app,dmg" }
+          - { name: linux-x64, os: ubuntu-22.04, target: x86_64-unknown-linux-gnu, bundles: "deb,rpm,appimage" }
+          - { name: linux-arm64, os: ubuntu-22.04-arm, target: aarch64-unknown-linux-gnu, bundles: "deb,rpm,appimage" }
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Récupérer le dépôt
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Installer les dépendances de Linux
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential curl wget file pkg-config libssl-dev libxdo-dev libasound2-dev \
+            libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev patchelf rpm \
+            xdg-utils xvfb xdotool imagemagick
+
+      - name: Installer NASM (Windows 32 bits)
+        if: matrix.name == 'windows-x86'
+        run: |
+          choco install nasm --no-progress -y
+          echo 'C:\Program Files\NASM' >> "$GITHUB_PATH"
+
+      - name: Préparer Rust stable
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+          rustup target add ${{ matrix.target }}
+
+      - name: Construire le paquet
+        run: |
+          node packaging/licences-tierces.mjs ${{ matrix.target }} src-tauri/LICENCES-TIERCES.txt
+          npx --yes "$TAURI_CLI" build --ci --target ${{ matrix.target }} --bundles ${{ matrix.bundles }} \
+            --config '{"bundle":{"resources":["LICENCES-TIERCES.txt"]}}' -- --locked
+
+      - name: Rassembler les fichiers
+        run: |
+          mkdir -p dist preuves
+          version=$(node -p "require('./src-tauri/tauri.conf.json').version")
+          base="RMusic-${version}-${{ matrix.name }}"
+          bundle="src-tauri/target/${{ matrix.target }}/release/bundle"
+          case "${{ runner.os }}" in
+            Windows) cp "$bundle"/nsis/*-setup.exe "dist/$base-setup.exe" ;;
+            macOS) cp "$bundle"/dmg/*.dmg "dist/$base.dmg" ;;
+            Linux)
+              cp "$bundle"/deb/*.deb "dist/$base.deb"
+              cp "$bundle"/rpm/*.rpm "dist/$base.rpm"
+              cp "$bundle"/appimage/*.AppImage "dist/$base.AppImage"
+              ;;
+          esac
+          ls -l dist
+
+      - name: Installer et démarrer (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $setup = (Get-ChildItem dist/*-setup.exe).FullName
+          Start-Process $setup -ArgumentList '/S' -Wait
+          $exe = "$env:LOCALAPPDATA\RMusic\rmusic.exe"
+          if (-not (Test-Path $exe)) { throw "Application non installée : $exe" }
+          $app = Start-Process $exe -PassThru
+          Start-Sleep 25
+          $app.Refresh()
+          if ($app.HasExited) { throw "RMusic s'est arrêté (code $($app.ExitCode))" }
+          if ($app.MainWindowTitle -notlike 'RMusic*') { throw "Fenêtre absente : '$($app.MainWindowTitle)'" }
+          "Fenêtre ouverte : $($app.MainWindowTitle)"
+          Stop-Process -Id $app.Id
+
+      - name: Monter, copier et démarrer (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          hdiutil attach dist/*.dmg -nobrowse -mountpoint /tmp/rmusic
+          ls -l /tmp/rmusic
+          test -L /tmp/rmusic/Applications
+          cp -R /tmp/rmusic/RMusic.app /Applications/
+          hdiutil detach /tmp/rmusic
+          codesign --verify --deep --strict /Applications/RMusic.app
+          lipo -archs /Applications/RMusic.app/Contents/MacOS/*
+          open /Applications/RMusic.app
+          sleep 25
+          pgrep -x rmusic
+          screencapture -x preuves/${{ matrix.name }}.png || true
+          pkill -x rmusic
+
+      - name: Installer et démarrer (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get install -y ./dist/*.deb
+          chmod +x dist/*.AppImage
+          export WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS=1 LIBGL_ALWAYS_SOFTWARE=1 APPIMAGE_EXTRACT_AND_RUN=1
+          for cible in rmusic "$(ls "$PWD"/dist/*.AppImage)"; do
+            nom=$(basename "$cible")
+            CIBLE="$cible" SORTIE="preuves/${{ matrix.name }}-${nom##*.}.png" xvfb-run -a -s "-screen 0 1400x900x24" bash -c '
+              "$CIBLE" & pid=$!
+              sleep 30
+              kill -0 $pid && xdotool search --name RMusic
+              ok=$?
+              import -window root "$SORTIE" || true
+              kill $pid || true
+              exit $ok'
+          done
+
+      - name: Conserver les paquets
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: paquet-${{ matrix.name }}
+          path: dist/*
+          if-no-files-found: error
+
+      - name: Conserver les captures de démarrage
+        if: always() && runner.os != 'Windows'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: preuve-${{ matrix.name }}
+          path: preuves/*
+          if-no-files-found: ignore
+
+  draft:
+    name: Ajouter à la release brouillon
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: package
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: paquet-*
+          merge-multiple: true
+          path: dist
+      - name: Calculer les empreintes et envoyer les fichiers
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          cd dist
+          sha256sum RMusic-* | tee SHA256SUMS.txt
+          gh release view "$TAG" >/dev/null 2>&1 ||
+            gh release create "$TAG" --verify-tag --draft --title "RMusic ${TAG#v}" --notes "Notes à compléter."
+          gh release upload "$TAG" RMusic-* SHA256SUMS.txt --clobber

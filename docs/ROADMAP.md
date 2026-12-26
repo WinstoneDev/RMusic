@@ -1,6 +1,6 @@
 # Feuille de route RMusic
 
-Source de vérité produit et exécution, mise à jour après le commit `58a5336` sur `rmusic-0.5.0-studio` (cahier des charges `RMusic-Gemini.zip`).
+Source de vérité produit et exécution, mise à jour après le commit `58a5336` sur `rmusic-0.5.0-studio`.
 
 ## Règle de validation
 Un jalon ou une version ne peut être déclaré terminé que si **toutes** ses fonctionnalités sont accessibles depuis l’interface utilisateur, raccordées au backend, testées dans leur parcours réel et conformes aux critères d’acceptation. Un module inutilisé, une fonction isolée ou une interface sans comportement opérationnel ne compte pas comme livré.
@@ -64,4 +64,4 @@ RMusic est une application musicale desktop centrée sur la découverte, la bibl
 - **WebView YouTube Music masquée (`D19`)** : développement suspendu pour toute évolution de contournement ; la distribution publique reste bloquée tant qu’une voie conforme n’est pas validée.
 - **Moteur audio local & paroles LRC** : conservés dans Git, retirés de l’UI principale.
 - **Évolution OAuth au redémarrage (`D14`)** : jeton en mémoire uniquement.
-- **Égaliseur, fondu, visualiseur, Discord, thèmes, IA, releases macOS/Linux** : reportés (CI maintenue sur 3 OS).
+- **Égaliseur, fondu, visualiseur, Discord, thèmes** : reportés (CI maintenue sur 3 OS).

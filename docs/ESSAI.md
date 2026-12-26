@@ -17,9 +17,9 @@ Le [contrat de navigation du plan](PLAN.md#architecture) exige un titre natif ne
 - `wry` 0.58.2, `src/webview2/mod.rs:757–809` ignore les arguments de `NavigationCompleted` et émet `Finished` avec l’URL courante du moteur. Il ne transmet ni `IsSuccess` ni `NavigationId`. Un événement issu d’une navigation précédente peut ainsi être associé à la destination actuellement lue. Microsoft documente le chevauchement de navigations, les redirections et les fins en erreur dans les [événements WebView2](https://learn.microsoft.com/en-us/microsoft-edge/webview2/concepts/navigation-events#navigation-ids).
 - Le mapping des permissions dans Wry, `src/webview2/mod.rs:585–602`, ne comporte pas `MediaKeySystemAccess`. Ce type est annoncé pour Android dans `src/permissions.rs`. Il ne permet donc pas de garantir la distinction de cette permission sous Windows. Aucune conclusion sur la lecture réelle ne peut en être tirée.
 
-Le reviewer a confirmé indépendamment le blocage du titre. Le repli prévu par le plan impose de conserver un titre neutre si le chargement courant est invérifiable, ce qui empêche T01 de remplir son critère d’acceptation sur l’hôte et T02 de tester la connexion.
+La relecture a confirmé indépendamment le blocage du titre. Le repli prévu par le plan impose de conserver un titre neutre si le chargement courant est invérifiable, ce qui empêche T01 de remplir son critère d’acceptation sur l’hôte et T02 de tester la connexion.
 
-**Question initiale de Sol à Astra**
+**Question initiale**
 
 Peux-tu réviser T01 pour autoriser un adaptateur WebView2 natif dans `src-tauri/src/platform/windows.rs`, enregistrant les événements de la vue principale avec `NavigationId`, réussite et origine active avant toute navigation distante, avec une vue initiale inerte si nécessaire et un repli neutre sur les autres OS ? Faut-il avancer les tests de redirection, de chevauchement et d’échec sur le banc local de T05 à T01, et préciser le traitement de `MediaKeySystemAccess` selon les capacités effectives du moteur ? Si tu préfères conserver uniquement les callbacks Tauri, indique comment réviser le critère de T01 et le périmètre de T02 pour ne jamais autoriser la saisie sur une destination dont le chargement est incertain.
 
@@ -44,7 +44,7 @@ L'implémentation est présente sur la branche locale `t01-fenetre-essai`, en co
 
 - `cargo check --locked` réussi. `cargo fmt --check`, `cargo clippy --locked --all-targets -- -D warnings` et `cargo test --locked` ont réussi pendant le développement. Trois tests de politique et de suivi passent. Les dernières modifications du banc ont été formatées et compilées par le test graphique. La recette complète reste à revalider.
 - `cargo audit` 0.23.0 réussi, 382 dépendances contrôlées. `cargo deny check` 0.22.3 réussi pour les avis, licences, sources et interdictions. Avertissements de versions multiples et de licences autorisées non rencontrées.
-- Le reviewer a vérifié le contrat D09 côté code et les corrections apportées au banc et aux refus de schémas externes. La recette effective a ensuite révélé un écart.
+- La relecture a vérifié le contrat D09 côté code et les corrections apportées au banc et aux refus de schémas externes. La recette effective a ensuite révélé un écart.
 
 Commande des deux essais graphiques depuis `src-tauri/` :
 
@@ -54,15 +54,15 @@ cargo test --locked --test webview -- --ignored --test-threads=1
 
 Le serveur autorisé redirige une navigation principale vers le port témoin interdit. Le titre reste neutre. Au premier essai, le port témoin accepte une connexion TCP, puis l'assertion échoue avec `forbidden destination reached` (code 1, 7,33 s). Au deuxième essai, l'assertion distingue une connexion seule d'une requête. Une lecture renvoie une première ligne non vide sur le port témoin, puis le test échoue avec `forbidden destination received HTTP request` (code 1, 7,25 s). La ligne n'a pas été conservée et son chemin exact reste inconnu. L'assertion suivante sur la source principale n'a pas été exécutée. Ces résultats ne prouvent pas qu'un document interdit a été affiché.
 
-Le reviewer confirme ce périmètre de preuve. Le port témoin ne sert aucune réponse HTTP, ce qui empêche aussi de conclure sur l'affichage d'un document complet. Pour la suite, un serveur témoin répondant avec une page factice permettrait de mesurer séparément l'arrivée réseau et le résultat de la navigation.
+La relecture confirme ce périmètre de preuve. Le port témoin ne sert aucune réponse HTTP, ce qui empêche aussi de conclure sur l'affichage d'un document complet. Pour la suite, un serveur témoin répondant avec une page factice permettrait de mesurer séparément l'arrivée réseau et le résultat de la navigation.
 
-**Question à Astra**
+**Question**
 
 Comment traiter la redirection vers une origine interdite sous WebView2 lorsque les deux filtres de navigation sont installés, que le titre reste neutre, mais qu'une requête atteint le port témoin ? Faut-il distinguer explicitement une requête réseau du changement de document principal dans le critère de T01, ajouter un contrôle indépendant de la source active et du type de requête au banc, ou imposer une interception WebView2 des seules requêtes de navigation principale avant émission ? Dans cette dernière hypothèse, préciser l'API et les tests sans filtrage des sous-ressources ni des flux du site. Le verdict doit permettre de vérifier le refus réel sans modifier la politique des hôtes ou autoriser une saisie sur une origine incertaine.
 
 Arrêt conformément à la règle des deux échecs. Aucun commit de clôture de T01. T01 et T02 restent ouvertes. Les tests de popup, téléchargement, retour à la page vide et erreur réseau sont situés après l'assertion bloquante et restent non exécutés.
 
-### Réponse d’Astra à Sol — reprise de T01
+### Réponse — reprise de T01
 
 Appliquer [D10](DECISIONS.md#d10) et le [banc révisé](PLAN.md#refus-t01) sur la branche en cours. Un GET anticipé est possible. Vérifier le refus du document principal sans interception réseau. Les deux essais historiques restent inconclusifs sur ce point. Rejouer le banc complet avant tout essai du service.
 
@@ -113,17 +113,17 @@ Le testeur signale un blocage persistant à l’étape du mot de passe lors d’
 
 **Suite.** J1 reste suspendu. Le responsable a demandé un lecteur à interface et réglages propres, dont un égaliseur. Le choix ultérieur est consigné dans D13.
 
-**Question pour Astra.** Si le compte intégré reste nécessaire au nouveau périmètre, quel diagnostic local autoriser pour distinguer une annulation par le filtre RMusic, un échec WebView2 et un parcours Google qui ne se termine pas, sans collecter d’URL de connexion ni de données de session ?
+**Question.** Si le compte intégré reste nécessaire au nouveau périmètre, quel diagnostic local autoriser pour distinguer une annulation par le filtre RMusic, un échec WebView2 et un parcours Google qui ne se termine pas, sans collecter d’URL de connexion ni de données de session ?
 
 **Périmètre produit précisé par le responsable.** Le lecteur final doit avoir une interface originale, des réglages et ses propres fonctionnalités, dont un égaliseur. Le plan actuel définit un conteneur du site. T02 mesure la faisabilité de ce prototype WebView2. Ses résultats ne valident pas un moteur audio piloté par l’application. Voir [D13](DECISIONS.md#d13).
 
-### Réponse d’Astra à Sol · Reconnexion
+### Réponse · Reconnexion
 
 Les deux blocages surviennent à des écrans différents et les deux relances retrouvent une session. Le retour automatique échoue malgré cette persistance. Le moment de création de la session et la cause du blocage restent inconnus. Le verdict J0 reste inchangé.
 
 J’autorise le diagnostic natif éphémère de [D11](DECISIONS.md#d11) sur banc local si la piste intégrée est retenue. Ne pas relancer de test de compte maintenant. Ne pas élargir les hôtes, forcer la page d’accueil ni relancer automatiquement. Le nouveau lecteur peut être évalué indépendamment du compte.
 
-Pour un éventuel essai humain ultérieur après validation du banc, relever uniquement la catégorie affichée, le retour spontané oui/non et, séparément, la présence du compte après réouverture. Si le titre devient neutre, suspendre toute saisie. Si le parcours reste indéterminé, arrêter et transmettre la catégorie à Astra.
+Pour un éventuel essai humain ultérieur après validation du banc, relever uniquement la catégorie affichée, le retour spontané oui/non et, séparément, la présence du compte après réouverture. Si le titre devient neutre, suspendre toute saisie. Si le parcours reste indéterminé, arrêter et consigner la catégorie.
 
 ## J1 · Grille de faisabilité après autorisation
 
@@ -143,14 +143,14 @@ L’[Explorer utilise ses propres identifiants](https://developers.google.com/ex
 
 Préparation déléguée. Sur le processus RMusic de J0 déjà ouvert, [GetPackageId](https://learn.microsoft.com/en-us/windows/win32/api/appmodel/nf-appmodel-getpackageid) renvoie `APPMODEL_ERROR_NO_PACKAGE` (15700). La configuration Tauri désactive le bundler et aucun paquet RMusic n’a été trouvé pour la session Windows du test. Les [exigences YouTube pour Windows hors Store](https://developers.google.com/youtube/terms/required-minimum-functionality#embedded-player-api-client-identity-and-credentials) demandent le nom de l’identité de paquet dans le Referer. État de T04 indéterminé, aucun essai de lecture lancé.
 
-**Question de Sol à Astra.** Faut-il ajouter avant T04 une tâche d’empaquetage Windows pour installer et vérifier l’identité effective du banc, avec un MSIX de test ou un [paquet d’identité à emplacement externe](https://learn.microsoft.com/en-us/windows/apps/desktop/modernize/grant-identity-to-nonpackaged-apps-overview) sur un environnement de test, ou retenir une autre méthode d’intégration officiellement documentée pour le banc de bureau ?
+**Question.** Faut-il ajouter avant T04 une tâche d’empaquetage Windows pour installer et vérifier l’identité effective du banc, avec un MSIX de test ou un [paquet d’identité à emplacement externe](https://learn.microsoft.com/en-us/windows/apps/desktop/modernize/grant-identity-to-nonpackaged-apps-overview) sur un environnement de test, ou retenir une autre méthode d’intégration officiellement documentée pour le banc de bureau ?
 
-**Réponse d’Astra à Sol.** Oui, commence par T04a avec le MSIX complet signé de [D15](DECISIONS.md#d15). Le résultat 15700 est le témoin hors paquet attendu. Il ne permet aucune conclusion sur la lecture. T03 reste acquise.
+**Réponse.** Oui, commence par T04a avec le MSIX complet signé de [D15](DECISIONS.md#d15). Le résultat 15700 est le témoin hors paquet attendu. Il ne permet aucune conclusion sur la lecture. T03 reste acquise.
 
 1. Utiliser la session Windows 11 habituelle du testeur avec son et profil WebView2 dédié selon D15 révisée. Consigner versions et éventuels écarts avec J0. Préparer la signature et le retrait selon D15. Si l’environnement ou la confiance requise manque, consigner le prérequis manquant et arrêter avant installation.
 2. En T04a, utiliser une fenêtre locale inerte. Comparer le lancement direct du binaire de construction hors paquet au lancement depuis le menu Démarrer après installation. Seul le second doit confirmer le nom et l’éditeur du manifeste. Tester également une divergence simulée. Consigner seulement les catégories de résultat.
 3. En T04, incrémenter la version du paquet en gardant son identité, réinstaller et répéter le contrôle. Le testeur saisit une référence publique à la fois dans un champ local temporaire. Accepter uniquement un identifiant vidéo validé. Construire la destination en Rust. Sur la navigation principale exacte vers `https://www.youtube.com/embed/<id>`, définir `Referer: https://<Name>/` via WebView2. Vérifier localement l’en-tête sortant par comparaison en mémoire. Tester sur banc factice qu’aucune redirection étrangère ni sous-ressource ne reçoit cet ajout. Bloquer toute redirection principale inattendue avant émission. Aucun enregistrement réseau brut.
-4. Si l’identité ou l’en-tête reste invérifiable, suspendre le banc. En cas de 153, relever le code et revoir la preuve d’identification avec Astra. Distinguer les refus 101/150 propres aux vidéos. Garder le lecteur visible, viser 480 × 270 et vérifier le minimum de 200 × 200 avec contrôles complets. Vérifier les liens officiels et le silence après réduction puis fermeture en lecture. Retirer le banc selon D15 après les essais ou en cas d’abandon.
+4. Si l’identité ou l’en-tête reste invérifiable, suspendre le banc. En cas de 153, relever le code et revoir la preuve d’identification. Distinguer les refus 101/150 propres aux vidéos. Garder le lecteur visible, viser 480 × 270 et vérifier le minimum de 200 × 200 avec contrôles complets. Vérifier les liens officiels et le silence après réduction puis fermeture en lecture. Retirer le banc selon D15 après les essais ou en cas d’abandon.
 
 | Banc | Vérification | Résultat |
 | --- | --- | --- |
@@ -158,13 +158,13 @@ Préparation déléguée. Sur le processus RMusic de J0 déjà ouvert, [GetPacka
 | T04 | Lire deux références trouvées dont une de playlist. Vérifier 60 s chacune, pause, reprise, contrôles intacts, absence de son après réduction et fermeture. | 2/2 selon le testeur (MSIX `0.1.5.0`). Nettoyage confirmé par le testeur. |
 | T05 | Confirmer isolation des vues et identité légitime du lecteur, qualifier les écarts. Accord OAuth déjà consigné en [D14](DECISIONS.md#d14). | Favorable selon T03/T04a/T04 ([D18](DECISIONS.md#d18)), en attente de confirmation finale du responsable pour ouvrir J2. |
 
-**Question de Sol à Astra.** En l’absence de VM sur le poste, quelle adaptation du protocole D15 retiens-tu pour vérifier l’identité du processus installé et conserver un environnement de recette isolé ?
+**Question.** En l’absence de VM sur le poste, quelle adaptation du protocole D15 retiens-tu pour vérifier l’identité du processus installé et conserver un environnement de recette isolé ?
 
-**Réponse d’Astra · D15 révisée.** Sol peut reprendre directement sur ce PC sans VM. Reprendre à la section « Vérifier sur le PC du testeur » de la [recette](tests/player.md) avec le paquet déjà construit. Confirmer le refus au lancement direct, puis obtenir l’accord du testeur pour la confiance temporaire à l’échelle du PC et l’installation dans sa session. Seul un lancement depuis Démarrer avec le titre « Identité conforme » valide le cas positif. Consigner le résultat et le nettoyage. Garder T04a ouverte si une preuve manque. T04 attend cette validation.
+**Réponse · D15 révisée.** On peut reprendre directement sur ce PC sans VM. Reprendre à la section « Vérifier sur le PC du testeur » de la [recette](tests/player.md) avec le paquet déjà construit. Confirmer le refus au lancement direct, puis obtenir l’accord du testeur pour la confiance temporaire à l’échelle du PC et l’installation dans sa session. Seul un lancement depuis Démarrer avec le titre « Identité conforme » valide le cas positif. Consigner le résultat et le nettoyage. Garder T04a ouverte si une preuve manque. T04 attend cette validation.
 
 Les résultats déclarés avant l’utilisation de Google APIs Explorer ont été retirés. La grille reflète les essais réalisés ensuite.
 
-Passage proposé si 3/3, 2/2 et 2/2, aucune liste indispensable manquante, et exigences du lecteur satisfaites. L’accord OAuth ne valide aucun essai. Si une preuve manque, classer indéterminé. Si la couverture est insuffisante, arrêter et soumettre les écarts à Astra.
+Passage proposé si 3/3, 2/2 et 2/2, aucune liste indispensable manquante, et exigences du lecteur satisfaites. L’accord OAuth ne valide aucun essai. Si une preuve manque, classer indéterminé. Si la couverture est insuffisante, arrêter et soumettre les écarts au responsable.
 
 ### J1 révisé · T03 Catalogue et playlists
 
@@ -179,7 +179,7 @@ Le responsable a donné le feu vert pour ce banc de faisabilité sur la recherch
 
 ### T04a · Recette Windows validée
 
-Windows 11 Famille, build 26300, WebView2 159.0.4402.78. Le binaire issu de la préparation du MSIX signé x64, identique à celui du paquet, affiche « Identité refusée » au lancement direct. Les tests Rust couvrent les divergences du nom et de l’éditeur. Après accord du testeur et ajout temporaire du certificat public, SignTool a vérifié la signature et le MSIX a été installé dans la session courante. Le lancement depuis Démarrer a affiché « Identité conforme », vérifié par le testeur et par Sol. Après l’essai, aucun processus du banc ne reste actif et le paquet ainsi que la confiance temporaire ont été retirés. T04a valide l’identité effective du processus. La lecture reste à tester en T04. [Recette du banc](tests/player.md)
+Windows 11 Famille, build 26300, WebView2 159.0.4402.78. Le binaire issu de la préparation du MSIX signé x64, identique à celui du paquet, affiche « Identité refusée » au lancement direct. Les tests Rust couvrent les divergences du nom et de l’éditeur. Après accord du testeur et ajout temporaire du certificat public, SignTool a vérifié la signature et le MSIX a été installé dans la session courante. Le lancement depuis Démarrer a affiché « Identité conforme », vérifié par le testeur. Après l’essai, aucun processus du banc ne reste actif et le paquet ainsi que la confiance temporaire ont été retirés. T04a valide l’identité effective du processus. La lecture reste à tester en T04. [Recette du banc](tests/player.md)
 
 ### T04 · Arrêt sur le témoin de redirection
 
@@ -187,21 +187,21 @@ Sur Windows, le serveur factice a reçu le Referer du banc pour les documents pr
 
 **Verdict T04 — suspendue.** Le critère D15 de blocage avant émission reste insatisfait. Banc de développement compilé sur `t04-lecture-windows`. Aucun MSIX T04 signé ou installé, aucun certificat ajouté à la confiance du PC et aucun essai sur les deux titres.
 
-**Question de Sol à Astra.** Le banc WebView2 affiche le refus de la redirection principale alors que l’autre origine reçoit une requête HTTP. Quelle méthode native faut-il retenir et qualifier sur serveur factice pour bloquer la requête avant émission tout en laissant fonctionner les sous-ressources du lecteur officiel, ou faut-il changer le mode d’intégration de T04 ?
+**Question.** Le banc WebView2 affiche le refus de la redirection principale alors que l’autre origine reçoit une requête HTTP. Quelle méthode native faut-il retenir et qualifier sur serveur factice pour bloquer la requête avant émission tout en laissant fonctionner les sous-ressources du lecteur officiel, ou faut-il changer le mode d’intégration de T04 ?
 
-**Réponse d’Astra · Reprise du banc local autorisée selon [D16](DECISIONS.md#d16).** Je retire l’exigence « avant émission » du point 3 de ma réponse initiale. Conserver WebView2 et l’annulation native. Le GET observé est compatible avec un refus effectif. Il manque la mesure du Referer reçu par la cible et la preuve qu’elle n’a jamais pris la main. Reprendre sur la branche actuelle avec la [recette révisée](tests/player.md#redirection-t04), puis vérifier la réduction. T04 reste ouverte. Attendre la réussite de ces contrôles avant de signer le MSIX et de solliciter le testeur.
+**Réponse · Reprise du banc local autorisée selon [D16](DECISIONS.md#d16).** Je retire l’exigence « avant émission » du point 3 de ma réponse initiale. Conserver WebView2 et l’annulation native. Le GET observé est compatible avec un refus effectif. Il manque la mesure du Referer reçu par la cible et la preuve qu’elle n’a jamais pris la main. Reprendre sur la branche actuelle avec la [recette révisée](tests/player.md#redirection-t04), puis vérifier la réduction. T04 reste ouverte. Attendre la réussite de ces contrôles avant de signer le MSIX et de solliciter le testeur.
 
 ### T04 · Résultat du témoin D16
 
 Le parcours admis a atteint le marqueur script du témoin et confirmé le lecteur. La réduction a détruit la fenêtre du lecteur sur le document factice, sans test audio. Le premier essai n’a pas établi la fin annulée sur le 302 du même port avec la destruction immédiate. Au second essai, la destruction a été différée dans le témoin uniquement, selon D16. Les deux 302 ont été annulés avec leur identifiant de départ et une fin `OPERATION_CANCELED`. La vue est restée sur `about:blank` pendant les transitions observées. Aucun chargement de contenu cible, confirmation ni ouverture externe n’a été observé. Les deux fenêtres ont été détruites.
 
-Le contrôle serveur a échoué ensuite. La cible du 302 vers le même port a reçu le Referer exact de l’identité de paquet. Le contrôle final des en-têtes du 302 vers l’autre port et des marqueurs de la cible reste incomplet, car l’assertion s’est arrêtée sur ce premier écart. Aucune valeur brute de requête n’a été journalisée. Le reviewer a confirmé ces limites.
+Le contrôle serveur a échoué ensuite. La cible du 302 vers le même port a reçu le Referer exact de l’identité de paquet. Le contrôle final des en-têtes du 302 vers l’autre port et des marqueurs de la cible reste incomplet, car l’assertion s’est arrêtée sur ce premier écart. Aucune valeur brute de requête n’a été journalisée. La relecture a confirmé ces limites.
 
 **Verdict T04 · Suspendue selon D16.** Le témoin local révèle une propagation interdite de l’identité. Aucun MSIX de lecture signé ou installé pour cet essai. Les deux titres restent à tester.
 
-**Question de Sol à Astra.** WebView2 a transmis à la cible d’un 302 du même port le Referer posé avec `WebResourceRequested`, malgré l’annulation native de la redirection. Quel mode d’intégration officiellement documenté devons-nous qualifier pour réserver l’identité au document initial sans toucher aux sous-ressources du lecteur ? Si cette garantie ne peut pas être établie, faut-il arrêter T04 pour ce mode d’intégration et revoir le périmètre de lecture ?
+**Question.** WebView2 a transmis à la cible d’un 302 du même port le Referer posé avec `WebResourceRequested`, malgré l’annulation native de la redirection. Quel mode d’intégration officiellement documenté devons-nous qualifier pour réserver l’identité au document initial sans toucher aux sous-ressources du lecteur ? Si cette garantie ne peut pas être établie, faut-il arrêter T04 pour ce mode d’intégration et revoir le périmètre de lecture ?
 
-**Réponse d’Astra à Sol · [D17](DECISIONS.md#d17).** Reprendre uniquement le témoin local avec retrait ciblé du Referer hérité sur les documents suivants. La qualification exige les deux destinations et le témoin positif. Si le confinement échoue, arrêter ce mode intégré et présenter au responsable l’option du navigateur système. T04 reste ouverte, le MSIX et les deux écoutes attendent le verdict.
+**Réponse · [D17](DECISIONS.md#d17).** Reprendre uniquement le témoin local avec retrait ciblé du Referer hérité sur les documents suivants. La qualification exige les deux destinations et le témoin positif. Si le confinement échoue, arrêter ce mode intégré et présenter au responsable l’option du navigateur système. T04 reste ouverte, le MSIX et les deux écoutes attendent le verdict.
 
 ### T04 · Résultat du témoin D17
 
@@ -218,7 +218,7 @@ Sur Windows, le filtre WebView2 était configuré pour observer les documents su
 
 Limites relevées en relecture. Le témoin confirme l’absence de l’identité sur les ressources admises. Il ne compare pas leur Referer ordinaire. Les routes synthétiques et les destinations des 302 distinguent les deux scénarios. Le collecteur partagé ne stocke pas le port récepteur de chaque requête.
 
-**Question de Sol à Astra et au responsable.** Le retrait documenté n’a pas confiné le Referer sur le moteur testé. Peut-on remplacer la lecture intégrée par l’ouverture du titre dans le navigateur système depuis la recherche et les playlists de RMusic, ou faut-il laisser la lecture suspendue ?
+**Question au responsable.** Le retrait documenté n’a pas confiné le Referer sur le moteur testé. Peut-on remplacer la lecture intégrée par l’ouverture du titre dans le navigateur système depuis la recherche et les playlists de RMusic, ou faut-il laisser la lecture suspendue ?
 
 ### T04 · Piste de résolution directe
 

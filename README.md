@@ -1,15 +1,19 @@
 <div align="center">
 
+<img src="src-tauri/icons/icon.png" width="96" alt="">
+
 # RMusic
 
 **Lecteur de musique de bureau open source, sans compte, en Rust & Tauri 2.**
 
-[![Platform](https://img.shields.io/badge/platform-Windows%2011%20%7C%20macOS%20(wip)%20%7C%20Linux%20(wip)-1f45c4)](#plateformes-et-prérequis)
+[![Plateformes](https://img.shields.io/badge/plateformes-Windows%20%7C%20macOS%20%7C%20Linux-1f45c4)](#télécharger)
 [![Stack](https://img.shields.io/badge/stack-Rust%20%7C%20Tauri%202%20%7C%20Vanilla%20JS-4a1525)](#architecture)
-[![État](https://img.shields.io/badge/%C3%A9tat-en%20d%C3%A9veloppement-8f1d38)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-0.9.0-8f1d38)](https://github.com/WinstoneDev/RMusic/releases/latest)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
 *Projet indépendant, non officiel et sans affiliation avec Google ou YouTube.*
+
+<img src="docs/images/accueil.png" width="900" alt="Accueil de RMusic : reprise du dernier titre, écoutes récentes et playlists">
 
 </div>
 
@@ -25,7 +29,33 @@ RMusic cherche et lit de la musique dans une interface de bureau native, sans fe
 
 > **Usage non officiel.** L'accès à YouTube Music est contraire aux conditions d'utilisation de YouTube. Il peut cesser de fonctionner à tout moment.
 
-> **État actuel** : l'application fonctionne sous Windows 11 en la compilant soi-même. Aucun installateur n'est encore publié.
+| Recherche | Écoute |
+| --- | --- |
+| ![Résultats de recherche avec favoris, playlists et file d'attente](docs/images/recherche.png) | ![Vue Écoute avec grande pochette](docs/images/ecoute.png) |
+
+<sub>Interface réelle, remplie avec des titres, des artistes et des pochettes fictifs.</sub>
+
+---
+
+## Télécharger
+
+| Système | Fichier |
+| --- | --- |
+| Windows 64 bits | [Installateur x64](https://github.com/WinstoneDev/RMusic/releases/download/v0.9.0/RMusic-0.9.0-windows-x64-setup.exe) |
+| Windows 32 bits | [Installateur x86](https://github.com/WinstoneDev/RMusic/releases/download/v0.9.0/RMusic-0.9.0-windows-x86-setup.exe) |
+| Windows ARM | [Installateur ARM64](https://github.com/WinstoneDev/RMusic/releases/download/v0.9.0/RMusic-0.9.0-windows-arm64-setup.exe) |
+| macOS, puce Apple (M1 et suivantes) | [Image disque ARM](https://github.com/WinstoneDev/RMusic/releases/download/v0.9.0/RMusic-0.9.0-macos-arm64.dmg) |
+| macOS, processeur Intel | [Image disque Intel](https://github.com/WinstoneDev/RMusic/releases/download/v0.9.0/RMusic-0.9.0-macos-intel.dmg) |
+| Linux x86_64 | [AppImage](https://github.com/WinstoneDev/RMusic/releases/download/v0.9.0/RMusic-0.9.0-linux-x64.AppImage) · [deb](https://github.com/WinstoneDev/RMusic/releases/download/v0.9.0/RMusic-0.9.0-linux-x64.deb) · [rpm](https://github.com/WinstoneDev/RMusic/releases/download/v0.9.0/RMusic-0.9.0-linux-x64.rpm) |
+| Linux ARM64 | [AppImage](https://github.com/WinstoneDev/RMusic/releases/download/v0.9.0/RMusic-0.9.0-linux-arm64.AppImage) · [deb](https://github.com/WinstoneDev/RMusic/releases/download/v0.9.0/RMusic-0.9.0-linux-arm64.deb) · [rpm](https://github.com/WinstoneDev/RMusic/releases/download/v0.9.0/RMusic-0.9.0-linux-arm64.rpm) |
+
+Les fichiers ne sont pas signés par un éditeur reconnu, le système affiche donc un avertissement au premier lancement :
+
+- **Windows** : dans la fenêtre SmartScreen, choisissez **Informations complémentaires**, puis **Exécuter quand même**.
+- **macOS** : ouvrez le `.dmg` et glissez RMusic dans **Applications**. Si macOS bloque l'ouverture, allez dans **Réglages Système → Confidentialité et sécurité** et choisissez **Ouvrir quand même**.
+- **Linux** : rendez l'AppImage exécutable avec `chmod +x`, ou installez le paquet de votre distribution.
+
+Les empreintes SHA-256 sont dans `SHA256SUMS.txt`, sur la [page de la version](https://github.com/WinstoneDev/RMusic/releases/latest).
 
 ---
 
@@ -44,6 +74,7 @@ RMusic cherche et lit de la musique dans une interface de bureau native, sans fe
 
 ### Limites connues
 - Après un redémarrage, un favori ou un titre de playlist doit réapparaître dans la recherche ou les tendances avant de pouvoir être relu.
+- Certaines vidéos très longues (plus d'une heure) ne démarrent pas.
 - La touche multimédia « suivant » du clavier n'agit pas encore sur les titres en ligne.
 - La liste des raccourcis affichée dans les paramètres ne correspond pas encore à tous les raccourcis réels.
 
@@ -89,9 +120,10 @@ RMusic/
 
 | Plateforme | Moteur WebView | État |
 | --- | --- | --- |
-| Windows 11 x64 | WebView2 Evergreen | Cible principale, testé |
-| macOS | WKWebView | À valider |
-| Linux | WebKitGTK 4.1 | À valider |
+| Windows 11 x64 | WebView2 Evergreen | Cible principale |
+| Windows x86 et ARM64 | WebView2 Evergreen | Installation et démarrage vérifiés en CI |
+| macOS 11+ (ARM et Intel) | WKWebView | Démarrage vérifié en CI, écoute à valider |
+| Linux x86_64 et ARM64 | WebKitGTK 4.1 | Démarrage vérifié en CI, écoute à valider |
 
 ### Prérequis de développement (Windows)
 - **Rust** (toolchain stable)
@@ -134,7 +166,7 @@ cargo run --locked --manifest-path src-tauri/Cargo.toml
 - [Décisions d'architecture](docs/DECISIONS.md)
 - [Journal des changements](CHANGELOG.md)
 - [Guide de contribution](CONTRIBUTING.md)
-- [Règles du dépôt](AGENTS.md)
+- [Règles du dépôt](docs/REGLES.md)
 
 ---
 

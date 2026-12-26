@@ -1,15 +1,13 @@
 # Contribuer à RMusic
 
-Le projet est en développement. Commencez par [le plan](docs/PLAN.md), [les décisions](docs/DECISIONS.md) et [les règles communes](AGENTS.md). Une contribution est bienvenue pour reproduire une limite du moteur, améliorer la documentation ou traiter une tâche ouverte. Ne publiez jamais de données de compte.
+Le projet est en développement. Commencez par [le plan](docs/PLAN.md), [les décisions](docs/DECISIONS.md) et [les règles communes](docs/REGLES.md). Une contribution est bienvenue pour reproduire une limite du moteur, améliorer la documentation ou traiter une tâche ouverte. Ne publiez jamais de données de compte.
 
 ## Choisir une tâche
 
 1. Vérifiez le verdict du [prototype](docs/ESSAI.md), les dépendances et les travaux en cours. Proposez un changement de périmètre dans une issue avant de le réaliser.
 2. Partez de la branche principale à jour dans votre fork ou votre copie de travail. Utilisez une branche par tâche, par exemple `t03-navigation`. Gardez les modifications et leurs tests dans une seule petite PR.
 3. Isolez tout code système dans `src-tauri/src/platform/` derrière le contrat commun. Toute nouvelle permission, dépendance ou communication avec la page exige une justification, des tests de refus et une mise à jour des décisions.
-4. Si le comportement change, mettez à jour les documents et [CHANGELOG.md](CHANGELOG.md). Dans la PR, précisez le pourquoi, les étapes de test et les OS réellement essayés. Faites relire avant intégration.
-
-Les agents suivent les guides du dépôt : [Tauri](.agents/skills/tauri-shell/SKILL.md), [WebView](.agents/skills/webview-bridge/SKILL.md), [multimédia](.agents/skills/media-controls/SKILL.md), [sécurité](.agents/skills/securite/SKILL.md) et [qualité de PR](.agents/skills/qualite-pr/SKILL.md). Sol délègue seulement les tâches déclarées parallèles et sans fichiers communs. Il appelle [reviewer](.codex/agents/reviewer.toml) avant chaque PR, corrige les défauts sérieux et coche la tâche après vérification. Pour une contribution humaine, demander une revue à un mainteneur.
+4. Si le comportement change, mettez à jour les documents et [CHANGELOG.md](CHANGELOG.md). Dans la PR, précisez le pourquoi, les étapes de test et les OS réellement essayés. Faites relire par un mainteneur avant intégration.
 
 ## Vérifications disponibles dès maintenant
 

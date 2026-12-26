@@ -1,6 +1,8 @@
 # Journal des changements
 
-## Non publié — Lecture directe et catalogue sans compte (D24, D25)
+## 0.9.0 — Première version publiée : lecture directe et catalogue sans compte (D24, D25)
+- **Paquets** : installateurs Windows (x64, x86, ARM64), images disque macOS (ARM, Intel), paquets Linux AppImage, deb et rpm (x86_64, ARM64), construits par `.github/workflows/release.yml`.
+- **Corrigé** : les favoris, les playlists et l’historique sont conservés après la fermeture. La fenêtre s’ouvrait en mode privé et les perdait.
 - **Lecture** : les titres publics de YouTube sont lus par le moteur Rust, sans fenêtre YouTube ni téléchargement.
 - **Catalogue** : recherche et tendances sans compte. YouTube Data API, OAuth et la connexion Google sont supprimés.
 - **Retiré** : playlists, abonnements et likes YouTube. Les favoris, playlists RMusic et l’historique restent locaux.
@@ -104,7 +106,7 @@
 
 ### 0.1.9.0 — Jalon 1 · Stabilisation
 - Correction du formatage `rustfmt` dans `src-tauri/src/lib.rs` (cause de l'échec CI sur `cargo fmt --check`).
-- Réconciliation documentaire : doublon `D15` renuméroté en `D19` (suspendue), ajout de `D20` (`1A, 2A, 3B`), création de `docs/ROADMAP.md` (7 jalons + liste de gel + inventaire des voies de lecture), et ajout de la règle de test bout-en-bout dans `AGENTS.md`.
+- Réconciliation documentaire : doublon `D15` renuméroté en `D19` (suspendue), ajout de `D20` (`1A, 2A, 3B`), création de `docs/ROADMAP.md` (7 jalons + liste de gel + inventaire des voies de lecture), et ajout de la règle de test bout-en-bout dans `docs/REGLES.md`.
 - Ajout d'un test de régression documentant et vérifiant le défaut de priorité de la file d'attente dans `ui/app.js` (`handleManualNext`) jusqu'au refactor du Jalon 4.
 
 - Pont de session YouTube Music en coulisses (`src-tauri/src/ytm.rs`, `src-tauri/src/ytm_session.rs`, D19) : le client web officiel `music.youtube.com` tourne dans une WebView dédiée (`ytm-player`) et masquée avec le compte de l’utilisateur (Premium pris en charge, sans pub ni arrêt à la réduction), piloté par les contrôles unifiés de RMusic (`play/pause`, `précédent/suivant`, `seek`, `volume/sourdine`, pochette `data:` URI, lecture en arrière-plan). Navigation fermée aux hôtes Google/YouTube officiels, aucun accès IPC distant, aucune lecture de cookies ni stockage. Nouvelles commandes fermées `ytm_open_login`, `ytm_hide_window`, `ytm_status`, bouton « Session YouTube Music » et manifeste MSIX `0.1.4.0`.
