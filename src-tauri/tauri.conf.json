@@ -18,7 +18,6 @@
     "publisher": "RMusic",
     "category": "Music",
     "copyright": "Licence MIT",
-    "licenseFile": "../LICENSE",
     "shortDescription": "Lecteur de musique de bureau",
     "longDescription": "Lecteur de musique de bureau open source, sans compte. Projet indépendant et non officiel.",
     "windows": {

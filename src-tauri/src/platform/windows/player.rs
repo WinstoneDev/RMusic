@@ -42,6 +42,12 @@ use windows::{
     },
 };
 
+/// Type des styles de fenêtre dans `GetWindowLongPtrW`, selon la taille des pointeurs.
+#[cfg(target_pointer_width = "32")]
+type WindowLong = i32;
+#[cfg(not(target_pointer_width = "32"))]
+type WindowLong = isize;
+
 const HEADER: PCWSTR = windows::core::w!("Referer");
 const VERIFIED: &str = "RMusic — Lecteur officiel vérifié";
 const REFUSED: &str = "RMusic — Identification du lecteur non vérifiée";
@@ -75,7 +81,7 @@ pub(crate) fn dock_player_window(
         let _ = SetWindowLongPtrW(
             owner_hwnd,
             GWL_STYLE,
-            owner_style | WS_CLIPCHILDREN.0 as isize,
+            owner_style | WS_CLIPCHILDREN.0 as WindowLong,
         );
         let style = GetWindowLongPtrW(player_hwnd, GWL_STYLE);
         let remove = WS_POPUP.0
@@ -84,11 +90,11 @@ pub(crate) fn dock_player_window(
             | WS_SYSMENU.0
             | WS_MINIMIZEBOX.0
             | WS_MAXIMIZEBOX.0;
-        let new_style = (style & !(remove as isize))
-            | (WS_CHILD.0 | WS_CLIPSIBLINGS.0 | WS_CLIPCHILDREN.0) as isize;
+        let new_style = (style & !(remove as WindowLong))
+            | (WS_CHILD.0 | WS_CLIPSIBLINGS.0 | WS_CLIPCHILDREN.0) as WindowLong;
         let _ = SetWindowLongPtrW(player_hwnd, GWL_STYLE, new_style);
         let ex_style = GetWindowLongPtrW(player_hwnd, GWL_EXSTYLE);
-        let new_ex_style = ex_style & !((WS_EX_APPWINDOW.0 | WS_EX_WINDOWEDGE.0) as isize);
+        let new_ex_style = ex_style & !((WS_EX_APPWINDOW.0 | WS_EX_WINDOWEDGE.0) as WindowLong);
         let _ = SetWindowLongPtrW(player_hwnd, GWL_EXSTYLE, new_ex_style);
         let _ = SetParent(player_hwnd, Some(owner_hwnd));
     }
